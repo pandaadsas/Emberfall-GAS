@@ -61,13 +61,13 @@ void ADuraPlayerState::SetLevel(int32 InLevel)
 
 void ADuraPlayerState::SetAttributePoints(int32 InAttributePoints)
 {
-    AttributePoints = InAttributePoints;
+    AttributePoints = FMath::Max(0, InAttributePoints);
     OnAttributePointsChangedDelegate.Broadcast(AttributePoints);
 }
 
 void ADuraPlayerState::SetSpellPoints(int32 InSpellPoints)
 {
-    SpellPoints = InSpellPoints;
+    SpellPoints = FMath::Max(0, InSpellPoints);
     OnSpellPointsChangedDelegate.Broadcast(SpellPoints);
 }
 

@@ -265,18 +265,25 @@ void UDuraAbilitySystemComponent::UpgradeAttribute(const FGameplayTag& Attribute
 void UDuraAbilitySystemComponent::ServerUpgradeAttribute_Implementation(const FGameplayTag& AttributeTag)
 {
     AActor* Avatar = GetAvatarActor();
-    if(!Avatar) return;
+    if (!IsValid(Avatar) || !Avatar->Implements<UPlayerInterface>()
+        || IPlayerInterface::Execute_GetAttributePoints(Avatar) <= 0)
+    {
+        return;
+    }
+
+    const FDuraGameplayTags& Tags = FDuraGameplayTags::Get();
+    if (AttributeTag != Tags.Attributes_Primary_Strength && AttributeTag != Tags.Attributes_Primary_Intelligence
+        && AttributeTag != Tags.Attributes_Primary_Resilience && AttributeTag != Tags.Attributes_Primary_Vigor)
+    {
+        return;
+    }
+
+    IPlayerInterface::Execute_AddToAttributePoints(Avatar, -1);
 
     FGameplayEventData Payload;
     Payload.EventTag = AttributeTag;
     Payload.EventMagnitude = 1.f;
-
     UAbilitySystemBlueprintLibrary::SendGameplayEventToActor(Avatar, AttributeTag, Payload);
-
-    if(Avatar->Implements<UPlayerInterface>())
-    {
-        IPlayerInterface::Execute_AddToAttributePoints(Avatar, -1);
-    }
 }
 void UDuraAbilitySystemComponent::UpdateAbilityStatuses(int32 Level)
 {
@@ -303,30 +310,40 @@ void UDuraAbilitySystemComponent::UpdateAbilityStatuses(int32 Level)
 
 void UDuraAbilitySystemComponent::ServerSpendSpellPoint_Implementation(const FGameplayTag& AbilityTag)
 {
-    if(FGameplayAbilitySpec* AbilitySpec = GetSpecFromAbilityTag(AbilityTag))
+    AActor* Avatar = GetAvatarActor();
+    if (!IsValid(Avatar) || !Avatar->Implements<UPlayerInterface>()
+        || IPlayerInterface::Execute_GetSpellPoints(Avatar) <= 0)
     {
-        AActor* Avatar = GetAvatarActor();
-        if(Avatar && Avatar->Implements<UPlayerInterface>())
-        {
-            IPlayerInterface::Execute_AddToSpellPoints(Avatar, -1);
-        }
-
-        const FDuraGameplayTags& GameplayTags = FDuraGameplayTags::Get();
-
-        FGameplayTag Status = GetStatusFromSpec(*AbilitySpec);
-        if(Status.MatchesTagExact(GameplayTags.Abilities_Status_Eligible))
-        {
-            AbilitySpec->GetDynamicSpecSourceTags().RemoveTag(GameplayTags.Abilities_Status_Eligible);
-            AbilitySpec->GetDynamicSpecSourceTags().AddTag(GameplayTags.Abilities_Status_UnLocked);
-            Status = GameplayTags.Abilities_Status_UnLocked;
-        }
-        else if(Status.MatchesTagExact(GameplayTags.Abilities_Status_Equipped) || Status.MatchesTagExact(GameplayTags.Abilities_Status_UnLocked))
-        {
-            AbilitySpec->Level++;    
-        }
-        ClientUpdateAbilityStatus(AbilityTag, Status, AbilitySpec->Level);
-        MarkAbilitySpecDirty(*AbilitySpec);
+        return;
     }
+
+    FGameplayAbilitySpec* AbilitySpec = GetSpecFromAbilityTag(AbilityTag);
+    if (!AbilitySpec)
+    {
+        return;
+    }
+
+    const FDuraGameplayTags& Tags = FDuraGameplayTags::Get();
+    FGameplayTag Status = GetStatusFromSpec(*AbilitySpec);
+    if (Status == Tags.Abilities_Status_Eligible)
+    {
+        AbilitySpec->GetDynamicSpecSourceTags().RemoveTag(Tags.Abilities_Status_Eligible);
+        AbilitySpec->GetDynamicSpecSourceTags().AddTag(Tags.Abilities_Status_UnLocked);
+        Status = Tags.Abilities_Status_UnLocked;
+    }
+    else if (Status == Tags.Abilities_Status_Equipped || Status == Tags.Abilities_Status_UnLocked)
+    {
+        ++AbilitySpec->Level;
+    }
+    else
+    {
+        return;
+    }
+
+    const int32 AbilityLevel = AbilitySpec->Level;
+    MarkAbilitySpecDirty(*AbilitySpec);
+    IPlayerInterface::Execute_AddToSpellPoints(Avatar, -1);
+    ClientUpdateAbilityStatus(AbilityTag, Status, AbilityLevel);
 }
 
 void UDuraAbilitySystemComponent::ServerEquipAbility_Implementation(const FGameplayTag& AbilityTag, const FGameplayTag& Slot)
