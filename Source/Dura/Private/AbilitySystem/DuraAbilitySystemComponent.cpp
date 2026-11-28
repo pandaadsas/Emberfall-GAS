@@ -64,7 +64,10 @@ void UDuraAbilitySystemComponent::AddCharacterAbilitiesFromSaveData(ULoadScreenS
 
 void UDuraAbilitySystemComponent::AbilityActorInfoSet()
 {
-	OnGameplayEffectAppliedDelegateToSelf.AddUObject(this, &UDuraAbilitySystemComponent::ClientEffectApplied);
+	if (!OnGameplayEffectAppliedDelegateToSelf.IsBoundToObject(this))
+	{
+		OnGameplayEffectAppliedDelegateToSelf.AddUObject(this, &UDuraAbilitySystemComponent::ClientEffectApplied);
+	}
 }
 
 void UDuraAbilitySystemComponent::AddCharacterAbilities(const TArray<TSubclassOf<UGameplayAbility>>& Abilities)

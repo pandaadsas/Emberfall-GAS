@@ -19,6 +19,11 @@ void UDuraOverlayWidgetController::BroadcastInitialValue()
 
 	OnManaChanged.Broadcast(AS->GetMana());
 	OnMaxManaChanged.Broadcast(AS->GetMaxMana());
+
+    if (const ADuraPlayerState* DuraPS = GetDuraPS())
+    {
+        OnXPChanged(DuraPS->GetXP());
+    }
 }
 
 void UDuraOverlayWidgetController::BindCallbacksToDependencies()
@@ -98,23 +103,29 @@ void UDuraOverlayWidgetController::OnAbilityEquipped(const FGameplayTag& Ability
     AbilityInfoDelegate.Broadcast(Info);
 }
 
-void UDuraOverlayWidgetController::OnXPChanged(int32 NewXP) 
+void UDuraOverlayWidgetController::OnXPChanged(int32 NewXP)
 {
-    const ULevelUpInfo* LevelUpInfo = GetDuraPS()->LevelUpInfoDataAsset;
-    checkf(LevelUpInfo, TEXT("Unabled to find LevelUpInfo. Please fill out in DuraPlayerState Blueprint"));
-
-    const int32 Level = LevelUpInfo->FindLevelForXP(NewXP);
-    const int32 MaxLevel = LevelUpInfo->LevelUpInformation.Num();
-
-    if(Level <= MaxLevel && Level > 0)
+    const ADuraPlayerState* DuraPS = GetDuraPS();
+    const ULevelUpInfo* LevelUpInfo = DuraPS ? DuraPS->LevelUpInfoDataAsset.Get() : nullptr;
+    if (!LevelUpInfo || !LevelUpInfo->LevelUpInformation.IsValidIndex(1))
     {
-        const int32 LevelUpRequirement = LevelUpInfo->LevelUpInformation[Level].LevelUpRequirement;
-        const int32 PrevioutLevelUpRequirement = LevelUpInfo->LevelUpInformation[Level - 1].LevelUpRequirement;
-
-        const int32 DeltaLevelRequirement = LevelUpRequirement - PrevioutLevelUpRequirement;       
-        const int32 XPForThisLevel = NewXP - PrevioutLevelUpRequirement;
-
-        const float XPBarPercent = static_cast<float>(XPForThisLevel) / static_cast<float>(DeltaLevelRequirement);
-        OnXPPercentChangedDelegate.Broadcast(XPBarPercent);
+        OnXPPercentChangedDelegate.Broadcast(0.f);
+        return;
     }
+
+    const TArray<FDuraLevelUpInfo>& Levels = LevelUpInfo->LevelUpInformation;
+    const int32 Level = LevelUpInfo->FindLevelForXP(NewXP);
+    if (Level == Levels.Num() - 1)
+    {
+        OnXPPercentChangedDelegate.Broadcast(1.f);
+        return;
+    }
+
+    const float PreviousRequirement = Levels[Level - 1].LevelUpRequirement;
+    const float NextRequirement = Levels[Level].LevelUpRequirement;
+    const float Interval = NextRequirement - PreviousRequirement;
+    const float XPBarPercent = Interval > 0.f
+        ? FMath::Clamp((NewXP - PreviousRequirement) / Interval, 0.f, 1.f)
+        : 0.f;
+    OnXPPercentChangedDelegate.Broadcast(XPBarPercent);
 }
