@@ -47,23 +47,6 @@ void SGasValidatorPanel::Construct(const FArguments& InArgs)
 	};
 	SelectedFilter = FilterOptions[0];
 
-	// 订阅子系统：不管谁触发扫描（按钮/控制台命令/以后的 CI），面板都会自动刷新
-	if (GEditor)
-	{
-		if (UGasValidatorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UGasValidatorSubsystem>())
-		{
-			CachedSubsystem = Subsystem;
-			ValidationDelegateHandle = Subsystem->OnValidationCompleted.AddRaw(
-				this, &SGasValidatorPanel::HandleValidationCompleted);
-
-			// 如果之前已经扫描过，打开面板直接显示上一次结果
-			if (Subsystem->GetLastResult().ScannedAssetCount > 0)
-			{
-				HandleValidationCompleted(Subsystem->GetLastResult());
-			}
-		}
-	}
-
 	ChildSlot
 	[
 		SNew(SVerticalBox)
@@ -151,6 +134,23 @@ void SGasValidatorPanel::Construct(const FArguments& InArgs)
 			]
 		]
 	];
+
+	// 订阅子系统：不管谁触发扫描（按钮/控制台命令/以后的 CI），面板都会自动刷新
+	if (GEditor)
+	{
+		if (UGasValidatorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UGasValidatorSubsystem>())
+		{
+			CachedSubsystem = Subsystem;
+			ValidationDelegateHandle = Subsystem->OnValidationCompleted.AddRaw(
+				this, &SGasValidatorPanel::HandleValidationCompleted);
+
+			// 如果之前已经扫描过，打开面板直接显示上一次结果
+			if (Subsystem->GetLastResult().ScannedAssetCount > 0)
+			{
+				HandleValidationCompleted(Subsystem->GetLastResult());
+			}
+		}
+	}
 }
 
 FReply SGasValidatorPanel::OnScanClicked()
