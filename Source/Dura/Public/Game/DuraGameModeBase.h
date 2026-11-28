@@ -12,10 +12,23 @@ class UMVVM_LoadSlot;
 class USaveGame;
 class ULoadScreenSaveGame;
 class ULootTiers;
+class ADuraEnemy;
+
+USTRUCT()
+struct FDuraLanEnemySpawn
+{
+    GENERATED_BODY()
+
+    UPROPERTY()
+    TSoftClassPtr<ADuraEnemy> EnemyClass;
+
+    UPROPERTY()
+    FVector Offset = FVector::ZeroVector;
+};
 /**
  * 
  */
-UCLASS()
+UCLASS(Config=Game)
 class DURA_API ADuraGameModeBase : public AGameModeBase
 {
 	GENERATED_BODY()
@@ -26,6 +39,8 @@ public:
     virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
     virtual void PreLogin(const FString& Options, const FString& Address,
         const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
+
+    virtual void PostLogin(APlayerController* NewPlayer) override;
 
     bool IsLanMatch() const { return bLanMatch; }
 
@@ -46,6 +61,7 @@ public:
     void TravelToMap(UMVVM_LoadSlot* LoadSlot);
 
     virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
+    virtual APawn* SpawnDefaultPawnFor_Implementation(AController* NewPlayer, AActor* StartSpot) override;
 
     FString GetMapNameFromMapAssetName(const FString& MapAssetName) const;
 
@@ -79,5 +95,12 @@ protected:
     virtual void BeginPlay() override;
 
 private:
+    void SpawnLanEncounter();
+
+    UPROPERTY(Config)
+    TArray<FDuraLanEnemySpawn> LanEncounter;
+
     bool bLanMatch = false;
+    bool bLanEncounterSpawned = false;
+    TWeakObjectPtr<AActor> LanStart;
 };

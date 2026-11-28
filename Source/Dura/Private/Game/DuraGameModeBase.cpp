@@ -6,12 +6,17 @@
 #include "Kismet/GameplayStatics.h"
 #include "Game/LoadScreenSaveGame.h"
 #include "GameFramework/PlayerStart.h"
+#include "GameFramework/PlayerController.h"
 #include "Game/DuraGameInstance.h"
 #include "EngineUtils.h"
 #include "Interaction/SaveInterface.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "Dura/DuraLogChannels.h"
 #include "GameFramework/Character.h"
+#include "Character/DuraEnemy.h"
+#include "Components/CapsuleComponent.h"
+#include "NavigationSystem.h"
+#include "TimerManager.h"
 
 void ADuraGameModeBase::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
 {
@@ -29,6 +34,56 @@ void ADuraGameModeBase::PreLogin(const FString& Options, const FString& Address,
     }
 
     Super::PreLogin(Options, Address, UniqueId, ErrorMessage);
+}
+
+void ADuraGameModeBase::PostLogin(APlayerController* NewPlayer)
+{
+    Super::PostLogin(NewPlayer);
+
+    if (bLanMatch && !bLanEncounterSpawned && GetNumPlayers() == 2)
+    {
+        GetWorldTimerManager().SetTimerForNextTick(this, &ADuraGameModeBase::SpawnLanEncounter);
+    }
+}
+
+void ADuraGameModeBase::SpawnLanEncounter()
+{
+    AActor* Start = LanStart.Get();
+    UWorld* World = GetWorld();
+    UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
+    if (bLanEncounterSpawned || GetNumPlayers() < 2 || !Start || !Navigation)
+    {
+        return;
+    }
+
+    bLanEncounterSpawned = true;
+    int32 SpawnedCount = 0;
+    for (const FDuraLanEnemySpawn& Entry : LanEncounter)
+    {
+        UClass* EnemyClass = Entry.EnemyClass.LoadSynchronous();
+        const FVector DesiredLocation = Start->GetActorTransform().TransformPositionNoScale(Entry.Offset);
+        FNavLocation Ground;
+        if (!EnemyClass || !Navigation->ProjectPointToNavigation(DesiredLocation, Ground, FVector(180.f, 180.f, 350.f)))
+        {
+            UE_LOG(LogDura, Warning, TEXT("Unable to place LAN enemy %s near %s"),
+                *Entry.EnemyClass.ToString(), *DesiredLocation.ToCompactString());
+            continue;
+        }
+
+        const ADuraEnemy* Defaults = EnemyClass->GetDefaultObject<ADuraEnemy>();
+        const float GroundClearance = Defaults->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 4.f;
+        const FVector SpawnLocation = Ground.Location + FVector(0.f, 0.f, GroundClearance);
+        const FRotator Facing(0.f, (Start->GetActorLocation() - SpawnLocation).Rotation().Yaw, 0.f);
+        FActorSpawnParameters Parameters;
+        Parameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButDontSpawnIfColliding;
+        if (ADuraEnemy* Enemy = World->SpawnActor<ADuraEnemy>(EnemyClass, SpawnLocation, Facing, Parameters))
+        {
+            Enemy->SpawnDefaultController();
+            ++SpawnedCount;
+        }
+    }
+
+    UE_LOG(LogDura, Display, TEXT("LAN encounter ready with %d enemies"), SpawnedCount);
 }
 
 void ADuraGameModeBase::SaveSlotData(UMVVM_LoadSlot* LoadSlot, int32 SlotIndex)
@@ -237,7 +292,23 @@ AActor* ADuraGameModeBase::ChoosePlayerStart_Implementation(AController* Player)
 {
     if (IsLanMatch())
     {
-        return Super::ChoosePlayerStart_Implementation(Player);
+        if (AActor* Start = LanStart.Get())
+        {
+            return Start;
+        }
+
+        for (TActorIterator<APlayerStart> Start(GetWorld()); Start; ++Start)
+        {
+            if (!DefaultPlayerStartTag.IsNone() && Start->PlayerStartTag == DefaultPlayerStartTag)
+            {
+                LanStart = *Start;
+                return *Start;
+            }
+        }
+
+        AActor* Start = Super::ChoosePlayerStart_Implementation(Player);
+        LanStart = Start;
+        return Start;
     }
 
     UDuraGameInstance* DuraGameInstance = GetGameInstance<UDuraGameInstance>();
@@ -263,6 +334,43 @@ AActor* ADuraGameModeBase::ChoosePlayerStart_Implementation(AController* Player)
          return SelectedActor;
     }
     return nullptr;
+}
+
+APawn* ADuraGameModeBase::SpawnDefaultPawnFor_Implementation(AController* NewPlayer, AActor* StartSpot)
+{
+    if (IsLanMatch() && IsValid(StartSpot))
+    {
+        if (const UClass* PawnClass = GetDefaultPawnClassForController(NewPlayer))
+        {
+            const APawn* PawnDefaults = PawnClass->GetDefaultObject<APawn>();
+            const FRotator Rotation(0.f, StartSpot->GetActorRotation().Yaw, 0.f);
+            const FVector Origin = StartSpot->GetActorLocation();
+            const FVector Offsets[] = {
+                FVector::ZeroVector, FVector(0.f, 160.f, 0.f), FVector(0.f, -160.f, 0.f),
+                FVector(160.f, 0.f, 0.f), FVector(-160.f, 0.f, 0.f)
+            };
+            for (const FVector& Offset : Offsets)
+            {
+                const FVector Location = Origin + Rotation.RotateVector(Offset);
+                bool bNearAnotherPlayer = false;
+                for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+                {
+                    const APlayerController* PC = It->Get();
+                    const APawn* OtherPawn = PC && PC != NewPlayer ? PC->GetPawn() : nullptr;
+                    if (IsValid(OtherPawn) && FVector::DistSquared(OtherPawn->GetActorLocation(), Location) < FMath::Square(120.0))
+                    {
+                        bNearAnotherPlayer = true;
+                        break;
+                    }
+                }
+                if (!bNearAnotherPlayer && !GetWorld()->EncroachingBlockingGeometry(PawnDefaults, Location, Rotation))
+                {
+                    return SpawnDefaultPawnAtTransform(NewPlayer, FTransform(Rotation, Location));
+                }
+            }
+        }
+    }
+    return Super::SpawnDefaultPawnFor_Implementation(NewPlayer, StartSpot);
 }
 
 void ADuraGameModeBase::BeginPlay()
