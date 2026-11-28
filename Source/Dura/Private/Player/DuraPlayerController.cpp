@@ -62,8 +62,12 @@ void ADuraPlayerController::HideMagicCircle()
 
 void ADuraPlayerController::BeginPlay()
 {
-	Super::BeginPlay();
-	check(DuraContext);
+    Super::BeginPlay();
+    if (!IsLocalController())
+    {
+        return;
+    }
+    check(DuraContext);
 	
 	UEnhancedInputLocalPlayerSubsystem* SubSystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer());
 	if (SubSystem)

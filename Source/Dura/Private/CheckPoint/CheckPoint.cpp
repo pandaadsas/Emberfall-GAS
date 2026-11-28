@@ -41,12 +41,18 @@ void ACheckPoint::LoadActor_Implementation()
 
 void ACheckPoint::OnSphereOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
 {
-    if(OtherActor->Implements<UPlayerInterface>())
+    ADuraGameModeBase* DuraGM = GetWorld()->GetAuthGameMode<ADuraGameModeBase>();
+    if (GetWorld()->IsNetMode(NM_Client) || (DuraGM && DuraGM->IsLanMatch()))
+    {
+        return;
+    }
+
+    if (IsValid(OtherActor) && OtherActor->Implements<UPlayerInterface>())
     {
         bReached = true;
 
         //保存世界状态
-        if(ADuraGameModeBase* DuraGM = Cast<ADuraGameModeBase>(UGameplayStatics::GetGameMode(this)))
+        if (DuraGM)
         {
             const UWorld* World = GetWorld();
             FString MapName = World->GetMapName();

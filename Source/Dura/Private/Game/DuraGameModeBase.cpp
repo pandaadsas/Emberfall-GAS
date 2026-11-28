@@ -13,6 +13,24 @@
 #include "Dura/DuraLogChannels.h"
 #include "GameFramework/Character.h"
 
+void ADuraGameModeBase::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
+{
+    bLanMatch = UGameplayStatics::HasOption(Options, LanMatchOption);
+    Super::InitGame(MapName, Options, ErrorMessage);
+}
+
+void ADuraGameModeBase::PreLogin(const FString& Options, const FString& Address,
+    const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)
+{
+    if (bLanMatch && GetNumPlayers() >= 2)
+    {
+        ErrorMessage = TEXT("LAN room is full (2 players).");
+        return;
+    }
+
+    Super::PreLogin(Options, Address, UniqueId, ErrorMessage);
+}
+
 void ADuraGameModeBase::SaveSlotData(UMVVM_LoadSlot* LoadSlot, int32 SlotIndex)
 {
     DeleteSlot(LoadSlot->GetLoadSlotName(), SlotIndex);
@@ -197,6 +215,18 @@ FString ADuraGameModeBase::GetMapNameFromMapAssetName(const FString& MapAssetNam
 
 void ADuraGameModeBase::PlayerDied(ACharacter* DeadCharacter)
 {
+    if (IsLanMatch())
+    {
+        AController* Controller = DeadCharacter ? DeadCharacter->GetController() : nullptr;
+        if (IsValid(Controller))
+        {
+            Controller->UnPossess();
+            DeadCharacter->Destroy();
+            RestartPlayer(Controller);
+        }
+        return;
+    }
+
     ULoadScreenSaveGame* SaveGame = RetrieveInGameSaveData();
     if(!IsValid(SaveGame)) return;
 
@@ -205,6 +235,11 @@ void ADuraGameModeBase::PlayerDied(ACharacter* DeadCharacter)
 
 AActor* ADuraGameModeBase::ChoosePlayerStart_Implementation(AController* Player)
 {
+    if (IsLanMatch())
+    {
+        return Super::ChoosePlayerStart_Implementation(Player);
+    }
+
     UDuraGameInstance* DuraGameInstance = GetGameInstance<UDuraGameInstance>();
     check(DuraGameInstance);
 

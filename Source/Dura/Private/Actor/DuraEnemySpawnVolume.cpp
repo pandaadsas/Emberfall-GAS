@@ -37,13 +37,16 @@ void ADuraEnemySpawnVolume::BeginPlay()
 {
 	Super::BeginPlay();
 	
-    Box->OnComponentBeginOverlap.AddDynamic(this, &ADuraEnemySpawnVolume::OnBoxOverlap);
+    if (!GetWorld()->IsNetMode(NM_Client))
+    {
+        Box->OnComponentBeginOverlap.AddDynamic(this, &ADuraEnemySpawnVolume::OnBoxOverlap);
+    }
 }
 
 void ADuraEnemySpawnVolume::OnBoxOverlap(UPrimitiveComponent* OverlappedComponent, AActor* OtherActor, 
     UPrimitiveComponent* OtherComp, int32 OtherBodyIndex, bool bFromSweep, const FHitResult& SweepResult)
 {
-    if(!OtherActor->Implements<UPlayerInterface>())
+    if (bReached || !IsValid(OtherActor) || !OtherActor->Implements<UPlayerInterface>())
     {
         return;
     }

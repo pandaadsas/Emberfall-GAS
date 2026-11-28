@@ -21,6 +21,14 @@ class DURA_API ADuraGameModeBase : public AGameModeBase
 	GENERATED_BODY()
 	
 public:
+    static constexpr const TCHAR* LanMatchOption = TEXT("DuraLAN");
+
+    virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
+    virtual void PreLogin(const FString& Options, const FString& Address,
+        const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
+
+    bool IsLanMatch() const { return bLanMatch; }
+
     void SaveSlotData(UMVVM_LoadSlot* LoadSlot, int32 SlotIndex);
 
     //存在则加载，否则就创建新的
@@ -69,4 +77,7 @@ public:
 
 protected:
     virtual void BeginPlay() override;
+
+private:
+    bool bLanMatch = false;
 };

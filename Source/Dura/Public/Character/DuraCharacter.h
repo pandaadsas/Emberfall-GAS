@@ -63,6 +63,7 @@ public:
 protected:
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void OnRep_PlayerState() override;
+	virtual void OnRep_Controller() override;
 	
 private:
     UPROPERTY(VisibleAnywhere)
@@ -72,6 +73,7 @@ private:
     TObjectPtr<USpringArmComponent> CameraBoom;
 
 	virtual void InitAbilityActorInfo() override;
+	void TryInitializeOverlay();
 
     UFUNCTION(NetMulticast, Reliable)
     void MulticastLevelUpParticles() const;

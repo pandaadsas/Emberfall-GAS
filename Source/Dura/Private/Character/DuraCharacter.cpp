@@ -75,7 +75,7 @@ void ADuraCharacter::SaveProgress_Implementation(const FName& CheckPointTag)
     if(!HasAuthority()) return;
 
     ADuraGameModeBase* DuraGameMode = Cast<ADuraGameModeBase>(UGameplayStatics::GetGameMode(this));
-    if(DuraGameMode)
+    if (DuraGameMode && !DuraGameMode->IsLanMatch())
     {
         ULoadScreenSaveGame* SaveData = DuraGameMode->RetrieveInGameSaveData();
         if(!SaveData) return;
@@ -256,10 +256,24 @@ void ADuraCharacter::PossessedBy(AController* NewController)
 
     //服务器端, 初始化ASC
 	InitAbilityActorInfo();
-    LoadProgress();
+    ADuraGameModeBase* DuraGameMode = GetWorld()->GetAuthGameMode<ADuraGameModeBase>();
+    if (DuraGameMode && DuraGameMode->IsLanMatch())
+    {
+        UDuraAbilitySystemComponent* DuraASC = CastChecked<UDuraAbilitySystemComponent>(AbilitiesSystemComponent);
+        if (!DuraASC->bStartupAbilitiesGiven)
+        {
+            InitializeDefaultAttributes();
+            AddCharacterAbilities();
+        }
+        else
+        {
+            ApplyAttributeInitEffectToSelf(VitalInitEffectClass, 1.f);
+        }
+        return;
+    }
 
-    ADuraGameModeBase* DuraGameMode = Cast<ADuraGameModeBase>(UGameplayStatics::GetGameMode(this));  
-    if(DuraGameMode)
+    LoadProgress();
+    if (DuraGameMode)
     {
         DuraGameMode->LoadWorldState(GetWorld());
     }
@@ -303,12 +317,23 @@ void ADuraCharacter::OnRep_PlayerState()
 {
 	Super::OnRep_PlayerState();
 
-    if(!HasAuthority())
+    if (!HasAuthority() && GetPlayerState<ADuraPlayerState>())
     {
         //客户端, 初始化ASC
 	    InitAbilityActorInfo();
     }
     
+}
+
+void ADuraCharacter::OnRep_Controller()
+{
+    Super::OnRep_Controller();
+
+    if (IsLocallyControlled() && AbilitiesSystemComponent && AbilitiesSystemComponent->GetAvatarActor() == this)
+    {
+        AbilitiesSystemComponent->RefreshAbilityActorInfo();
+        TryInitializeOverlay();
+    }
 }
 
 int32 ADuraCharacter::GetPlayerLevel_Implementation() const
@@ -333,21 +358,23 @@ void ADuraCharacter::InitAbilityActorInfo()
 	AbilitiesSystemComponent->RegisterGameplayTagEvent(FDuraGameplayTags::Get().Debuff_Stun, EGameplayTagEventType::NewOrRemoved)
 	.AddUObject(this, &ADuraCharacter::StunTagChanged);
 
-	OnASCRegistered.Broadcast(AbilitiesSystemComponent);
-
 	AbilitiesSystemComponent->InitAbilityActorInfo(playerState, this);
+	OnASCRegistered.Broadcast(AbilitiesSystemComponent);
 
 	CastChecked<UDuraAbilitySystemComponent>(AbilitiesSystemComponent)->AbilityActorInfoSet();
 
-	if (ADuraPlayerController* PlayerController = Cast<ADuraPlayerController>(GetController()))
-	{
-		if (ADuraHUD* HUD = Cast<ADuraHUD>(PlayerController->GetHUD()))
-		{
-			HUD->InitOverlay(PlayerController, playerState, AbilitiesSystemComponent, AttributeSet);
-		}
-	}
+    TryInitializeOverlay();
+}
 
-	//InitializeDefaultAttributes();
+void ADuraCharacter::TryInitializeOverlay()
+{
+    if (APlayerController* PC = Cast<APlayerController>(GetController()); PC && PC->IsLocalController())
+    {
+        if (ADuraHUD* HUD = Cast<ADuraHUD>(PC->GetHUD()))
+        {
+            HUD->InitOverlay(PC, GetPlayerState(), AbilitiesSystemComponent, AttributeSet);
+        }
+    }
 }
 
 void ADuraCharacter::MulticastLevelUpParticles_Implementation() const
