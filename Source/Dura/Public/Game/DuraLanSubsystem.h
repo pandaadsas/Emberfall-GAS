@@ -13,7 +13,7 @@ class UGameViewportClient;
 class UNetDriver;
 template <typename ItemType> class SListView;
 
-UCLASS()
+UCLASS(Config=Game)
 class DURA_API UDuraLanSubsystem : public UGameInstanceSubsystem
 {
     GENERATED_BODY()
@@ -22,7 +22,8 @@ public:
     virtual void Initialize(FSubsystemCollectionBase& Collection) override;
     virtual void Deinitialize() override;
 
-    void Host();
+    void Host(FName MatchName = NAME_None);
+    void FindRooms();
     void Join(const FString& Address);
     void Leave();
 
@@ -30,11 +31,21 @@ private:
     enum class EState { Idle, Hosting, Joining, InMatch, Returning };
     struct FDiscovery;
 
+    struct FMatchOption
+    {
+        FName Name;
+        FGuid Id;
+        FText DisplayName;
+        FString MapName;
+    };
+
     struct FRoom
     {
         FGuid Id;
         FString Address;
         int32 Players = 0;
+        int32 MaxPlayers = 0;
+        TSharedPtr<FMatchOption> Match;
     };
 
     void OnMapLoaded(UWorld* World);
@@ -48,6 +59,7 @@ private:
     void PollDiscovery();
     bool SendRoomQuery();
     TSharedRef<SWidget> BuildRoomBrowser();
+    static TArray<TSharedPtr<FMatchOption>> GetMatchOptions();
     void ShowPanel(bool bInMatch);
     void RemovePanel();
     FText GetHostAddress(UWorld* World) const;
@@ -58,6 +70,10 @@ private:
     FText Status;
     FText RoomSearchStatus;
     FString LastAddress;
+    UPROPERTY(Config)
+    FName DefaultMatch;
+    FName SelectedHostMatch;
+    TArray<TSharedPtr<FMatchOption>> HostOptions;
     TSharedPtr<FDiscovery> Discovery;
     FTimerHandle DiscoveryTimer;
     TArray<TSharedPtr<FRoom>> Rooms;

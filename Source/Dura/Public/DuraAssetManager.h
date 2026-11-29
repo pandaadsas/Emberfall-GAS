@@ -6,6 +6,8 @@
 #include "Engine/AssetManager.h"
 #include "DuraAssetManager.generated.h"
 
+class UDuraLanMatchDefinition;
+
 /**
  * 
  */
@@ -15,6 +17,7 @@ class DURA_API UDuraAssetManager : public UAssetManager
 	GENERATED_BODY()
 public:
 	static UDuraAssetManager& Get();
+    const UDuraLanMatchDefinition* LoadLanMatchDefinition(FName Name) const;
 
 protected:
 

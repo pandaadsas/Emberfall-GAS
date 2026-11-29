@@ -3,6 +3,7 @@
 
 #include "DuraAssetManager.h"
 #include "DuraGameplayTags.h"
+#include "Game/DuraLanMatchDefinition.h"
 
 
 UDuraAssetManager& UDuraAssetManager::Get()
@@ -11,6 +12,13 @@ UDuraAssetManager& UDuraAssetManager::Get()
 
 	UDuraAssetManager* DuraAssetManager = Cast<UDuraAssetManager>(GEngine->AssetManager);
 	return *DuraAssetManager;
+}
+
+const UDuraLanMatchDefinition* UDuraAssetManager::LoadLanMatchDefinition(FName Name) const
+{
+    const FPrimaryAssetId Id(UDuraLanMatchDefinition::AssetType, Name);
+    const UDuraLanMatchDefinition* Definition = Cast<UDuraLanMatchDefinition>(GetPrimaryAssetPath(Id).TryLoad());
+    return Definition && Definition->IsPlayable() ? Definition : nullptr;
 }
 
 void UDuraAssetManager::StartInitialLoading()

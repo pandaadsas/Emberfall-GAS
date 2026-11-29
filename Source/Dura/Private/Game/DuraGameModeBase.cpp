@@ -12,6 +12,8 @@
 #include "Interaction/SaveInterface.h"
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "Dura/DuraLogChannels.h"
+#include "DuraAssetManager.h"
+#include "Game/DuraLanMatchDefinition.h"
 #include "GameFramework/Character.h"
 #include "Character/DuraEnemy.h"
 #include "Components/CapsuleComponent.h"
@@ -22,14 +24,34 @@ void ADuraGameModeBase::InitGame(const FString& MapName, const FString& Options,
 {
     bLanMatch = UGameplayStatics::HasOption(Options, LanMatchOption);
     Super::InitGame(MapName, Options, ErrorMessage);
+    if (bLanMatch)
+    {
+        const FString MatchName = UGameplayStatics::ParseOption(Options, LanMatchOption);
+        const UDuraLanMatchDefinition* Definition = UDuraAssetManager::Get().LoadLanMatchDefinition(FName(*MatchName));
+        if (Definition && Definition->Map.ToSoftObjectPath().GetLongPackageName() == GetWorld()->GetPackage()->GetName())
+        {
+            LanMatchDefinition = Definition;
+            UE_LOG(LogDura, Display, TEXT("LAN match definition %s on %s: capacity %d, encounter at %d"),
+                *MatchName, *MapName, Definition->MaxPlayers, Definition->EncounterMinPlayers);
+        }
+        else
+        {
+            UE_LOG(LogDura, Warning, TEXT("LAN match definition '%s' is missing or does not match %s"), *MatchName, *MapName);
+        }
+    }
 }
 
 void ADuraGameModeBase::PreLogin(const FString& Options, const FString& Address,
     const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)
 {
-    if (bLanMatch && GetNumPlayers() >= LanMaxPlayers)
+    if (bLanMatch && !LanMatchDefinition)
     {
-        ErrorMessage = TEXT("LAN room is full (2 players).");
+        ErrorMessage = TEXT("LAN room is unavailable.");
+        return;
+    }
+    if (LanMatchDefinition && GetNumPlayers() >= LanMatchDefinition->MaxPlayers)
+    {
+        ErrorMessage = FString::Printf(TEXT("LAN room is full (%d players)."), LanMatchDefinition->MaxPlayers);
         return;
     }
 
@@ -40,7 +62,8 @@ void ADuraGameModeBase::PostLogin(APlayerController* NewPlayer)
 {
     Super::PostLogin(NewPlayer);
 
-    if (bLanMatch && !bLanEncounterSpawned && GetNumPlayers() == 2)
+    if (LanMatchDefinition && !LanMatchDefinition->Encounter.IsEmpty() && !bLanEncounterSpawned
+        && GetNumPlayers() >= LanMatchDefinition->EncounterMinPlayers)
     {
         GetWorldTimerManager().SetTimerForNextTick(this, &ADuraGameModeBase::SpawnLanEncounter);
     }
@@ -51,14 +74,14 @@ void ADuraGameModeBase::SpawnLanEncounter()
     AActor* Start = LanStart.Get();
     UWorld* World = GetWorld();
     UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World);
-    if (bLanEncounterSpawned || GetNumPlayers() < 2 || !Start || !Navigation)
+    if (!LanMatchDefinition || bLanEncounterSpawned || GetNumPlayers() < LanMatchDefinition->EncounterMinPlayers || !Start || !Navigation)
     {
         return;
     }
 
     bLanEncounterSpawned = true;
     int32 SpawnedCount = 0;
-    for (const FDuraLanEnemySpawn& Entry : LanEncounter)
+    for (const FDuraLanEnemySpawn& Entry : LanMatchDefinition->Encounter)
     {
         UClass* EnemyClass = Entry.EnemyClass.LoadSynchronous();
         const FVector DesiredLocation = Start->GetActorTransform().TransformPositionNoScale(Entry.Offset);
@@ -349,6 +372,7 @@ APawn* ADuraGameModeBase::SpawnDefaultPawnFor_Implementation(AController* NewPla
                 FVector::ZeroVector, FVector(0.f, 160.f, 0.f), FVector(0.f, -160.f, 0.f),
                 FVector(160.f, 0.f, 0.f), FVector(-160.f, 0.f, 0.f)
             };
+            static_assert(UE_ARRAY_COUNT(Offsets) == UDuraLanMatchDefinition::MaxSupportedPlayers);
             for (const FVector& Offset : Offsets)
             {
                 const FVector Location = Origin + Rotation.RotateVector(Offset);

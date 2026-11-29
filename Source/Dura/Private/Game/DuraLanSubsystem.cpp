@@ -3,6 +3,7 @@
 #include "Game/DuraLanSubsystem.h"
 
 #include "Dura/DuraLogChannels.h"
+#include "DuraAssetManager.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
@@ -11,6 +12,7 @@
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Game/DuraGameModeBase.h"
+#include "Game/DuraLanMatchDefinition.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/IPv4/IPv4Address.h"
@@ -25,6 +27,7 @@
 #include "Styling/CoreStyle.h"
 #include "TimerManager.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -37,12 +40,11 @@
 
 namespace
 {
-    const FName LanMap(TEXT("/Game/Maps/Dungeon1"));
     constexpr int32 DefaultPort = 7777;
     constexpr uint16 RoomDiscoveryPort = 17777;
-    constexpr uint32 RoomProtocol = 0x44555201; // DUR followed by the protocol version.
+    constexpr uint32 RoomProtocol = 0x44555202; // DUR followed by the protocol version.
     constexpr int32 RoomQuerySize = 12;
-    constexpr int32 RoomReplySize = RoomQuerySize + 16 + 2 + 1;
+    constexpr int32 RoomReplySize = RoomQuerySize + 16 + 16 + 2 + 1 + 1;
     constexpr int32 MaxRooms = 64;
     constexpr float DiscoveryPollInterval = 0.05f;
     constexpr double SearchDuration = 1.2;
@@ -114,10 +116,18 @@ namespace
         return Instance ? Instance->GetSubsystem<UDuraLanSubsystem>() : nullptr;
     }
 
-    FAutoConsoleCommandWithWorld HostCommand(TEXT("Dura.Lan.Host"), TEXT("Host the LAN dungeon."),
+    FAutoConsoleCommandWithWorldAndArgs HostCommand(TEXT("Dura.Lan.Host"), TEXT("Host the default LAN dungeon or pass its match asset name."),
+        FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+        {
+            if (UDuraLanSubsystem* LAN = GetLanSubsystem(World); LAN && Args.Num() <= 1)
+            {
+                LAN->Host(Args.IsEmpty() ? NAME_None : FName(*Args[0]));
+            }
+        }));
+    FAutoConsoleCommandWithWorld FindRoomsCommand(TEXT("Dura.Lan.FindRooms"), TEXT("Start a LAN room search and log its results."),
         FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
         {
-            if (UDuraLanSubsystem* LAN = GetLanSubsystem(World)) LAN->Host();
+            if (UDuraLanSubsystem* LAN = GetLanSubsystem(World)) LAN->FindRooms();
         }));
     FAutoConsoleCommandWithWorldAndArgs JoinCommand(TEXT("Dura.Lan.Join"), TEXT("Join a LAN room by IPv4 address."),
         FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
@@ -141,6 +151,7 @@ struct UDuraLanSubsystem::FDiscovery
     double SearchDeadline = 0.0;
     double RetryQueryAt = 0.0;
     TArray<TSharedPtr<FRoom>> FoundRooms;
+    TArray<TSharedPtr<FMatchOption>> MatchOptions;
 };
 
 void UDuraLanSubsystem::Initialize(FSubsystemCollectionBase& Collection)
@@ -168,7 +179,7 @@ void UDuraLanSubsystem::Deinitialize()
     Super::Deinitialize();
 }
 
-void UDuraLanSubsystem::Host()
+void UDuraLanSubsystem::Host(FName MatchName)
 {
     UWorld* World = GetWorld();
     if (State != EState::Idle || !IsMainMenu(World))
@@ -176,12 +187,35 @@ void UDuraLanSubsystem::Host()
         return;
     }
 
+    const UDuraLanMatchDefinition* Definition = UDuraAssetManager::Get().LoadLanMatchDefinition(MatchName.IsNone() ? DefaultMatch : MatchName);
+    if (!Definition)
+    {
+        Status = LOCTEXT("InvalidMatch", "未找到可用的联机地牢配置。");
+        return;
+    }
+
     State = EState::Hosting;
     StopDiscovery();
     SetLanFrameRateLimit(true);
     Status = LOCTEXT("Hosting", "正在创建房间…");
-    const FString Options = FString::Printf(TEXT("listen?%s"), ADuraGameModeBase::LanMatchOption);
-    UGameplayStatics::OpenLevel(World, LanMap, true, Options);
+    const FString Options = FString::Printf(TEXT("listen?%s=%s"), ADuraGameModeBase::LanMatchOption, *Definition->GetName());
+    UGameplayStatics::OpenLevelBySoftObjectPtr(World, Definition->Map, true, Options);
+}
+
+void UDuraLanSubsystem::FindRooms()
+{
+    if (State != EState::Idle || !IsMainMenu(GetWorld()))
+    {
+        return;
+    }
+
+    if (!bBrowsingRooms)
+    {
+        bBrowsingRooms = true;
+        RemovePanel();
+        ShowPanel(false);
+    }
+    RefreshRooms();
 }
 
 void UDuraLanSubsystem::Join(const FString& Address)
@@ -259,7 +293,9 @@ void UDuraLanSubsystem::OnMapLoaded(UWorld* World)
         return;
     }
 
-    if ((State == EState::Hosting && World->IsNetMode(NM_ListenServer))
+    const ADuraGameModeBase* GameMode = World->GetAuthGameMode<ADuraGameModeBase>();
+    const bool bHostReady = World->IsNetMode(NM_ListenServer) && GameMode && GameMode->GetLanMatchDefinition();
+    if ((State == EState::Hosting && bHostReady)
         || (State == EState::Joining && World->IsNetMode(NM_Client)))
     {
         State = EState::InMatch;
@@ -275,7 +311,7 @@ void UDuraLanSubsystem::OnMapLoaded(UWorld* World)
     else if (State == EState::Hosting)
     {
         State = EState::Returning;
-        Status = LOCTEXT("HostFailed", "创建房间失败。请确认本机的游戏端口可用。");
+        Status = LOCTEXT("HostFailed", "创建房间失败。请确认地牢配置和游戏端口可用。");
         GetGameInstance()->ReturnToMainMenu();
     }
     else
@@ -374,18 +410,22 @@ void UDuraLanSubsystem::StartAdvertising(UWorld* World)
 
 void UDuraLanSubsystem::RefreshRooms()
 {
-    if (State != EState::Idle || !bBrowsingRooms || !RoomList || Discovery)
+    if (State != EState::Idle || !bBrowsingRooms || Discovery)
     {
         return;
     }
 
-    RoomList->ClearSelection();
+    if (RoomList)
+    {
+        RoomList->ClearSelection();
+        RoomList->RequestListRefresh();
+    }
     Rooms.Reset();
-    RoomList->RequestListRefresh();
     Status = FText::GetEmpty();
     RoomSearchStatus = LOCTEXT("Searching", "正在搜索局域网房间…");
 
     Discovery = MakeShared<FDiscovery>();
+    Discovery->MatchOptions = GetMatchOptions();
     Discovery->Socket = OpenRoomSocket(0);
     Discovery->Nonce = FGuid::NewGuid().A;
     if (!Discovery->Socket || !SendRoomQuery())
@@ -438,7 +478,8 @@ void UDuraLanSubsystem::PollDiscovery()
     const bool bHosting = Discovery->HostId.IsValid();
     UWorld* World = GetWorld();
     ADuraGameModeBase* GameMode = bHosting && World ? Cast<ADuraGameModeBase>(World->GetAuthGameMode()) : nullptr;
-    if (bHosting && (!GameMode || !GameMode->IsLanMatch()))
+    const UDuraLanMatchDefinition* Definition = GameMode ? GameMode->GetLanMatchDefinition() : nullptr;
+    if (bHosting && !Definition)
     {
         StopDiscovery();
         return;
@@ -477,8 +518,10 @@ void UDuraLanSubsystem::PollDiscovery()
             FMemoryWriter Writer(Reply);
             Writer.SetByteSwapping(PLATFORM_LITTLE_ENDIAN);
             Writer.Seek(Reply.Num());
-            uint8 Players = static_cast<uint8>(FMath::Clamp(GameMode->GetNumPlayers(), 1, ADuraGameModeBase::LanMaxPlayers));
-            Writer << Discovery->HostId << Discovery->GamePort << Players;
+            FGuid MatchId = Definition->MatchId;
+            uint8 Capacity = static_cast<uint8>(Definition->MaxPlayers);
+            uint8 Players = static_cast<uint8>(FMath::Clamp(GameMode->GetNumPlayers(), 1, Definition->MaxPlayers));
+            Writer << Discovery->HostId << MatchId << Discovery->GamePort << Players << Capacity;
             int32 Sent = 0;
             Discovery->Socket->SendTo(Reply.GetData(), Reply.Num(), Sent, *Sender);
             continue;
@@ -489,10 +532,20 @@ void UDuraLanSubsystem::PollDiscovery()
             continue;
         }
         FGuid Id;
+        FGuid MatchId;
         uint16 Port = 0;
         uint8 Players = 0;
-        Reader << Id << Port << Players;
-        if (Reader.IsError() || !Id.IsValid() || Port == 0 || Players == 0 || Players > ADuraGameModeBase::LanMaxPlayers)
+        uint8 Capacity = 0;
+        Reader << Id << MatchId << Port << Players << Capacity;
+        if (Reader.IsError() || !Id.IsValid() || Port == 0 || Players == 0 || Players > Capacity
+            || Capacity > UDuraLanMatchDefinition::MaxSupportedPlayers)
+        {
+            continue;
+        }
+
+        const TSharedPtr<FMatchOption>* Match = Discovery->MatchOptions.FindByPredicate(
+            [&MatchId](const TSharedPtr<FMatchOption>& Candidate) { return Candidate->Id == MatchId; });
+        if (!Match)
         {
             continue;
         }
@@ -509,10 +562,12 @@ void UDuraLanSubsystem::PollDiscovery()
                 (*Existing)->Address = Address;
             }
             (*Existing)->Players = Players;
+            (*Existing)->MaxPlayers = Capacity;
+            (*Existing)->Match = *Match;
         }
         else if (FoundRooms.Num() < MaxRooms)
         {
-            FoundRooms.Add(MakeShared<FRoom>(FRoom{Id, Address, Players}));
+            FoundRooms.Add(MakeShared<FRoom>(FRoom{Id, Address, Players, Capacity, *Match}));
         }
     }
 
@@ -528,11 +583,15 @@ void UDuraLanSubsystem::PollDiscovery()
         StopDiscovery();
         Rooms.Sort([](const TSharedPtr<FRoom>& A, const TSharedPtr<FRoom>& B) { return A->Address < B->Address; });
         RoomSearchStatus = Rooms.IsEmpty() ? LOCTEXT("NoRooms", "没有找到房间。请确认房主已创建房间后刷新。") : FText::GetEmpty();
-        RoomList->RequestListRefresh();
+        if (RoomList)
+        {
+            RoomList->RequestListRefresh();
+        }
         UE_LOG(LogDura, Display, TEXT("LAN room search completed: %d room(s)"), Rooms.Num());
         for (const TSharedPtr<FRoom>& Room : Rooms)
         {
-            UE_LOG(LogDura, Display, TEXT("LAN room %s: %d/%d players"), *Room->Address, Room->Players, ADuraGameModeBase::LanMaxPlayers);
+            UE_LOG(LogDura, Display, TEXT("LAN room %s [%s]: %d/%d players"),
+                *Room->Address, *Room->Match->MapName, Room->Players, Room->MaxPlayers);
         }
     }
     else if (Now >= Discovery->RetryQueryAt)
@@ -572,6 +631,25 @@ FText UDuraLanSubsystem::GetHostAddress(UWorld* World) const
     return FText::Format(LOCTEXT("HostAddress", "房主地址：{0}"), FText::FromString(FString::Join(Addresses, TEXT("\n"))));
 }
 
+TArray<TSharedPtr<UDuraLanSubsystem::FMatchOption>> UDuraLanSubsystem::GetMatchOptions()
+{
+    const UDuraAssetManager& AssetManager = UDuraAssetManager::Get();
+    TArray<FPrimaryAssetId> Ids;
+    AssetManager.GetPrimaryAssetIdList(UDuraLanMatchDefinition::AssetType, Ids);
+    Ids.Sort([](const FPrimaryAssetId& A, const FPrimaryAssetId& B) { return A.PrimaryAssetName.LexicalLess(B.PrimaryAssetName); });
+
+    TArray<TSharedPtr<FMatchOption>> Options;
+    for (const FPrimaryAssetId& Id : Ids)
+    {
+        if (const UDuraLanMatchDefinition* Definition = AssetManager.LoadLanMatchDefinition(Id.PrimaryAssetName))
+        {
+            Options.Add(MakeShared<FMatchOption>(FMatchOption{Id.PrimaryAssetName, Definition->MatchId,
+                Definition->DisplayName, FPackageName::GetShortName(Definition->Map.ToSoftObjectPath().GetLongPackageName())}));
+        }
+    }
+    return Options;
+}
+
 TSharedRef<SWidget> UDuraLanSubsystem::BuildRoomBrowser()
 {
     const TWeakObjectPtr<UDuraLanSubsystem> WeakThis(this);
@@ -599,17 +677,17 @@ TSharedRef<SWidget> UDuraLanSubsystem::BuildRoomBrowser()
         .IsEnabled_Lambda(IsIdle)
         .OnGenerateRow_Lambda([RoomColumns](TSharedPtr<FRoom> Room, const TSharedRef<STableViewBase>& Owner)
         {
-            const FText PlayerCount = FText::Format(LOCTEXT("PlayerCount", "{0}/{1}"), Room->Players, ADuraGameModeBase::LanMaxPlayers);
-            const FText Capacity = Room->Players >= ADuraGameModeBase::LanMaxPlayers
+            const FText PlayerCount = FText::Format(LOCTEXT("PlayerCount", "{0}/{1}"), Room->Players, Room->MaxPlayers);
+            const FText Capacity = Room->Players >= Room->MaxPlayers
                 ? FText::Format(LOCTEXT("FullCapacity", "{0} 满员"), PlayerCount) : PlayerCount;
             return SNew(STableRow<TSharedPtr<FRoom>>, Owner)
             .Padding(FMargin(0, 8))
             [
                 RoomColumns(
                     SNew(SVerticalBox)
-                    + SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(LOCTEXT("RoomName", "Emberfall 房间"))]
+                    + SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(Room->Match->DisplayName)]
                     + SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Room->Address))],
-                    SNew(STextBlock).Text(FText::FromString(FPackageName::GetShortName(LanMap))),
+                    SNew(STextBlock).Text(FText::FromString(Room->Match->MapName)),
                     SNew(STextBlock).Text(Capacity))
             ];
         });
@@ -677,12 +755,12 @@ TSharedRef<SWidget> UDuraLanSubsystem::BuildRoomBrowser()
                 .IsEnabled_Lambda([IsIdle, GetSelection]()
                 {
                     const TSharedPtr<FRoom> Room = GetSelection();
-                    return IsIdle() && Room && Room->Players < ADuraGameModeBase::LanMaxPlayers;
+                    return IsIdle() && Room && Room->Players < Room->MaxPlayers;
                 })
                 .OnClicked_Lambda([WeakThis, GetSelection]()
                 {
                     const TSharedPtr<FRoom> Room = GetSelection();
-                    if (WeakThis.IsValid() && Room && Room->Players < ADuraGameModeBase::LanMaxPlayers)
+                    if (WeakThis.IsValid() && Room && Room->Players < Room->MaxPlayers)
                     {
                         UE_LOG(LogDura, Display, TEXT("Joining LAN room from browser: %s"), *Room->Address);
                         WeakThis->ConnectToRoom(Room->Address);
@@ -719,6 +797,29 @@ void UDuraLanSubsystem::ShowPanel(bool bInMatch)
     }
     else if (!bInMatch)
     {
+        HostOptions = GetMatchOptions();
+        if (SelectedHostMatch.IsNone())
+        {
+            SelectedHostMatch = DefaultMatch;
+        }
+        const auto GetSelectedMatch = [WeakThis]() -> TSharedPtr<FMatchOption>
+        {
+            if (WeakThis.IsValid())
+            {
+                const TSharedPtr<FMatchOption>* Match = WeakThis->HostOptions.FindByPredicate(
+                    [WeakThis](const TSharedPtr<FMatchOption>& Option) { return Option->Name == WeakThis->SelectedHostMatch; });
+                if (Match)
+                {
+                    return *Match;
+                }
+            }
+            return nullptr;
+        };
+        if (!GetSelectedMatch() && !HostOptions.IsEmpty())
+        {
+            SelectedHostMatch = HostOptions[0]->Name;
+        }
+
         const TSharedRef<SEditableTextBox> AddressBox = SNew(SEditableTextBox)
             .HintText(LOCTEXT("AddressHint", "房主 IPv4 地址"))
             .Text(FText::FromString(LastAddress))
@@ -729,6 +830,34 @@ void UDuraLanSubsystem::ShowPanel(bool bInMatch)
             SNew(STextBlock).Text(LOCTEXT("Title", "局域网双人"))
             .Font(FCoreStyle::GetDefaultFontStyle("Bold", 16))
         ];
+        if (HostOptions.Num() > 1)
+        {
+            Content->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
+            [
+                SNew(SComboBox<TSharedPtr<FMatchOption>>)
+                .OptionsSource(&HostOptions)
+                .InitiallySelectedItem(GetSelectedMatch())
+                .IsEnabled_Lambda(IsIdle)
+                .OnGenerateWidget_Lambda([](TSharedPtr<FMatchOption> Match)
+                {
+                    return SNew(STextBlock).Text(Match->DisplayName);
+                })
+                .OnSelectionChanged_Lambda([WeakThis](TSharedPtr<FMatchOption> Match, ESelectInfo::Type)
+                {
+                    if (WeakThis.IsValid() && Match)
+                    {
+                        WeakThis->SelectedHostMatch = Match->Name;
+                    }
+                })
+                [
+                    SNew(STextBlock).Text_Lambda([GetSelectedMatch]()
+                    {
+                        const TSharedPtr<FMatchOption> Match = GetSelectedMatch();
+                        return Match ? Match->DisplayName : FText::GetEmpty();
+                    })
+                ]
+            ];
+        }
         Content->AddSlot().AutoHeight().Padding(0, 0, 0, 6)[AddressBox];
         Content->AddSlot().AutoHeight()
         [
@@ -739,7 +868,7 @@ void UDuraLanSubsystem::ShowPanel(bool bInMatch)
                 .IsEnabled_Lambda(IsIdle)
                 .OnClicked_Lambda([WeakThis]()
                 {
-                    if (WeakThis.IsValid()) WeakThis->Host();
+                    if (WeakThis.IsValid()) WeakThis->Host(WeakThis->SelectedHostMatch);
                     return FReply::Handled();
                 })
             ]
@@ -763,10 +892,7 @@ void UDuraLanSubsystem::ShowPanel(bool bInMatch)
                 if (WeakThis.IsValid())
                 {
                     WeakThis->LastAddress = AddressBox->GetText().ToString();
-                    WeakThis->bBrowsingRooms = true;
-                    WeakThis->RemovePanel();
-                    WeakThis->ShowPanel(false);
-                    WeakThis->RefreshRooms();
+                    WeakThis->FindRooms();
                 }
                 return FReply::Handled();
             })
