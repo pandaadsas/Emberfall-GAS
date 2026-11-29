@@ -10,6 +10,7 @@
 class UNiagaraComponent;
 class UCameraComponent;
 class USpringArmComponent;
+class UDuraAbilitySet;
 /**
  * 
  */
@@ -62,10 +63,14 @@ public:
     TObjectPtr<UNiagaraComponent> LevelUpNiagaraComponent;
 protected:
 	virtual void PossessedBy(AController* NewController) override;
+    virtual void UnPossessed() override;
 	virtual void OnRep_PlayerState() override;
 	virtual void OnRep_Controller() override;
 	
 private:
+    UPROPERTY(EditDefaultsOnly, Category = "Abilities")
+    TObjectPtr<UDuraAbilitySet> StartupAbilitySet;
+
     UPROPERTY(VisibleAnywhere)
     TObjectPtr<UCameraComponent> TopDownCameraComponent;
 

@@ -8,6 +8,7 @@
 #include "Interaction/PlayerInterface.h"
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystem/Data/AbilityInfo.h"
+#include "AbilitySystem/Data/DuraAbilitySet.h"
 #include "AbilitySystem/DuraAbilitySystemLibrary.h"
 #include "Game/LoadScreenSaveGame.h"
 
@@ -33,33 +34,34 @@ namespace
 
 void UDuraAbilitySystemComponent::AddCharacterAbilitiesFromSaveData(ULoadScreenSaveGame* SaveData)
 {
+    if (!IsOwnerActorAuthoritative() || bStartupAbilitiesGiven || !SaveData) return;
+
+    const FDuraGameplayTags& Tags = FDuraGameplayTags::Get();
+    TArray<FGameplayAbilitySpecHandle> SavedPassives;
     for (const FSavedAbility& Data : SaveData->SavedAbilities)
     {
         const TSubclassOf<UGameplayAbility> LoadedAbilityClass = Data.GameplayAbilityClass;
+        if (!LoadedAbilityClass) continue;
 
         FGameplayAbilitySpec LoadedAbilitySpec = FGameplayAbilitySpec(LoadedAbilityClass, Data.AbilityLevel);
         LoadedAbilitySpec.GetDynamicSpecSourceTags().AddTag(Data.AbilitySlot);
         LoadedAbilitySpec.GetDynamicSpecSourceTags().AddTag(Data.AbilityStatus);
 
-        if(Data.AbilityType == FDuraGameplayTags::Get().Abilities_Type_Offensive)
+        if (Data.AbilityType == Tags.Abilities_Type_Offensive || Data.AbilityType == Tags.Abilities_Type_Passive)
         {
-            GiveAbility(LoadedAbilitySpec);
-        }
-        else if(Data.AbilityType == FDuraGameplayTags::Get().Abilities_Type_Passive)
-        {
-            if(Data.AbilityStatus.MatchesTagExact(FDuraGameplayTags::Get().Abilities_Status_Equipped))
+            const FGameplayAbilitySpecHandle Handle = GiveAbility(LoadedAbilitySpec);
+            if (Data.AbilityType == Tags.Abilities_Type_Passive && Data.AbilityStatus == Tags.Abilities_Status_Equipped)
             {
-                GiveAbilityAndActivateOnce(LoadedAbilitySpec);
-            }
-            else
-            {
-                GiveAbility(LoadedAbilitySpec);
+                SavedPassives.Add(Handle);
             }
         }
     }
 
-    bStartupAbilitiesGiven = true;
-    AbilitiesGivenDelegate.Broadcast();
+    for (const FGameplayAbilitySpecHandle Handle : SavedPassives)
+    {
+        TryActivateAbility(Handle);
+    }
+    NotifyStartupAbilitiesGiven();
 }
 
 void UDuraAbilitySystemComponent::AbilityActorInfoSet()
@@ -70,31 +72,53 @@ void UDuraAbilitySystemComponent::AbilityActorInfoSet()
 	}
 }
 
-void UDuraAbilitySystemComponent::AddCharacterAbilities(const TArray<TSubclassOf<UGameplayAbility>>& Abilities)
+void UDuraAbilitySystemComponent::InitializeStartupAbilities(const UDuraAbilitySet* AbilitySet)
 {
-	for (const TSubclassOf<UGameplayAbility> AbilityClass : Abilities)
-	{
-		FGameplayAbilitySpec AbilitySpec = FGameplayAbilitySpec(AbilityClass, 1);
-		if (const UDuraGameplayAbility* DuraAbility = Cast<UDuraGameplayAbility>(AbilitySpec.Ability))
-		{
-			AbilitySpec.GetDynamicSpecSourceTags().AddTag(DuraAbility->StartupInputTag);
-            AbilitySpec.GetDynamicSpecSourceTags().AddTag(FDuraGameplayTags::Get().Abilities_Status_Equipped);
-			GiveAbility(AbilitySpec);
-		}
-	}
+    if (!IsOwnerActorAuthoritative() || bStartupAbilitiesGiven) return;
+    if (!ensureMsgf(AbilitySet, TEXT("Missing startup ability set for %s"), *GetNameSafe(GetAvatarActor()))) return;
 
-    bStartupAbilitiesGiven = true;
-    AbilitiesGivenDelegate.Broadcast();
+    for (const FDuraAbilitySetEntry& Entry : AbilitySet->Abilities)
+    {
+        if (!Entry.Ability || FindAbilitySpecFromClass(Entry.Ability)) continue;
+
+        FGameplayAbilitySpec Spec(Entry.Ability, Entry.Level);
+        if (Entry.DefaultSlot.IsValid() && SlotIsEmpty(Entry.DefaultSlot))
+        {
+            Spec.GetDynamicSpecSourceTags().AddTag(Entry.DefaultSlot);
+        }
+        Spec.GetDynamicSpecSourceTags().AddTag(FDuraGameplayTags::Get().Abilities_Status_Equipped);
+        GiveAbility(Spec);
+    }
+    ActivateEquippedPassives();
+    NotifyStartupAbilitiesGiven();
 }
 
-void UDuraAbilitySystemComponent::AddCharacterPassiveAbilities(const TArray<TSubclassOf<UGameplayAbility>>& PassiveAbilities)
+void UDuraAbilitySystemComponent::ActivateEquippedPassives()
 {
-    for (const TSubclassOf<UGameplayAbility> AbilityClass : PassiveAbilities)
-	{
-		FGameplayAbilitySpec AbilitySpec = FGameplayAbilitySpec(AbilityClass, 1);
-        AbilitySpec.GetDynamicSpecSourceTags().AddTag(FDuraGameplayTags::Get().Abilities_Status_Equipped);
-		GiveAbilityAndActivateOnce(AbilitySpec);
-	}
+    if (!IsOwnerActorAuthoritative()) return;
+
+    TArray<FGameplayAbilitySpecHandle> ToActivate;
+    for (const FGameplayAbilitySpec& Spec : GetActivatableAbilities())
+    {
+        if (!Spec.IsActive() && GetStatusFromSpec(Spec) == FDuraGameplayTags::Get().Abilities_Status_Equipped
+            && IsPassiveAbility(Spec))
+        {
+            ToActivate.Add(Spec.Handle);
+        }
+    }
+    for (const FGameplayAbilitySpecHandle Handle : ToActivate)
+    {
+        TryActivateAbility(Handle);
+    }
+}
+
+void UDuraAbilitySystemComponent::NotifyStartupAbilitiesGiven()
+{
+    if (!bStartupAbilitiesGiven)
+    {
+        bStartupAbilitiesGiven = true;
+        AbilitiesGivenDelegate.Broadcast();
+    }
 }
 
 void UDuraAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag& InputTag)
@@ -292,7 +316,7 @@ void UDuraAbilitySystemComponent::UpdateAbilityStatuses(int32 Level)
 
     for (const FDuraAbilityInfo& Info : AbilityInfo->AbilityInformation)
     {
-        if(!Info.AbilityTag.IsValid()) continue;
+        if(!Info.AbilityTag.IsValid() || !Info.Ability) continue;
         if(Level < Info.LevelRequirement) continue;
 
         if(GetSpecFromAbilityTag(Info.AbilityTag) == nullptr)
@@ -377,6 +401,9 @@ void UDuraAbilitySystemComponent::ServerEquipAbility_Implementation(const FGamep
                     }
 
                     ClearSlot(SpecWithSlot);
+                    SpecWithSlot->GetDynamicSpecSourceTags().RemoveTag(GameplayTags.Abilities_Status_Equipped);
+                    SpecWithSlot->GetDynamicSpecSourceTags().AddTag(GameplayTags.Abilities_Status_UnLocked);
+                    MarkAbilitySpecDirty(*SpecWithSlot);
 
                 }
             }
@@ -419,7 +446,7 @@ bool UDuraAbilitySystemComponent::GetDescriptionsByAbilityTag(const FGameplayTag
         }
     }
     const UAbilityInfo* AbilityInfo = UDuraAbilitySystemLibrary::GetAbilityInfo(GetAvatarActor());
-    if(!AbilityTag.IsValid() || AbilityTag.MatchesTagExact(FDuraGameplayTags::Get().Abilities_None))
+    if(!AbilityInfo || !AbilityTag.IsValid() || AbilityTag.MatchesTagExact(FDuraGameplayTags::Get().Abilities_None))
     {
         OutDescription = FString();
     }
@@ -488,8 +515,7 @@ bool UDuraAbilitySystemComponent::IsPassiveAbility(const FGameplayAbilitySpec& S
 {
     UAbilityInfo* AbilityInfo = UDuraAbilitySystemLibrary::GetAbilityInfo(GetAvatarActor());
     const FGameplayTag AbilityTag = GetAbilityTagFromSpec(Spec);
-    FDuraAbilityInfo FindAbilityInfo = AbilityInfo->FindAbilityInfoForTag(AbilityTag);
-    return FindAbilityInfo.AbilityType.MatchesTagExact(FDuraGameplayTags::Get().Abilities_Type_Passive);
+    return AbilityInfo && AbilityInfo->FindAbilityInfoForTag(AbilityTag).AbilityType == FDuraGameplayTags::Get().Abilities_Type_Passive;
 }
 
 void UDuraAbilitySystemComponent::AssignSlotToAbility(FGameplayAbilitySpec& Spec, const FGameplayTag& Slot)
@@ -507,11 +533,7 @@ void UDuraAbilitySystemComponent::OnRep_ActivateAbilities()
 {
     Super::OnRep_ActivateAbilities();
 
-    if(!bStartupAbilitiesGiven)
-    {
-        bStartupAbilitiesGiven = true;
-        AbilitiesGivenDelegate.Broadcast();        
-    }    
+    NotifyStartupAbilitiesGiven();
 }
 
 void UDuraAbilitySystemComponent::ClientUpdateAbilityStatus_Implementation(const FGameplayTag& AbilityTag, 

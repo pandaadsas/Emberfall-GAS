@@ -21,6 +21,7 @@
 #include "AbilitySystem/DuraAttributeSet.h"
 #include "AbilitySystem/DuraAbilitySystemLibrary.h"
 #include "AbilitySystem/Data/AbilityInfo.h"
+#include "AbilitySystem/Data/DuraAbilitySet.h"
 #include "TimerManager.h"
 
 ADuraCharacter::ADuraCharacter()
@@ -99,17 +100,20 @@ void ADuraCharacter::SaveProgress_Implementation(const FName& CheckPointTag)
 
         SaveData->SavedAbilities.Empty();
         UDuraAbilitySystemComponent* DuraASC = Cast<UDuraAbilitySystemComponent>(AbilitiesSystemComponent);
+        const UAbilityInfo* Catalog = UDuraAbilitySystemLibrary::GetAbilityInfo(this);
+        if (!Catalog || !DuraASC) return;
+
         FForEachAbility SaveAbilityDelegate;
-        SaveAbilityDelegate.BindLambda([this, DuraASC, &SaveData](const FGameplayAbilitySpec& AbilitySpec)
+        SaveAbilityDelegate.BindLambda([Catalog, &SaveData](const FGameplayAbilitySpec& AbilitySpec)
             {              
-                FGameplayTag AbilityTag = DuraASC->GetAbilityTagFromSpec(AbilitySpec);
-                FDuraAbilityInfo AbilityInfo = UDuraAbilitySystemLibrary::GetAbilityInfo(this)->FindAbilityInfoForTag(AbilityTag);
+                const FGameplayTag AbilityTag = UDuraAbilitySystemComponent::GetAbilityTagFromSpec(AbilitySpec);
+                const FDuraAbilityInfo AbilityInfo = Catalog->FindAbilityInfoForTag(AbilityTag);
                 
                 FSavedAbility SaveAbility;
                 SaveAbility.GameplayAbilityClass = AbilityInfo.Ability;
                 SaveAbility.AbilityLevel = AbilitySpec.Level;
-                SaveAbility.AbilitySlot = DuraASC->GetSlotFromAbilityTag(AbilityTag);
-                SaveAbility.AbilityStatus = DuraASC->GetStatusFromAbilityTag(AbilityTag);
+                SaveAbility.AbilitySlot = UDuraAbilitySystemComponent::GetSlotFromSpec(AbilitySpec);
+                SaveAbility.AbilityStatus = UDuraAbilitySystemComponent::GetStatusFromSpec(AbilitySpec);
                 SaveAbility.AbilityTag = AbilityTag;
                 SaveAbility.AbilityType = AbilityInfo.AbilityType;
 
@@ -263,11 +267,12 @@ void ADuraCharacter::PossessedBy(AController* NewController)
         if (!DuraASC->bStartupAbilitiesGiven)
         {
             InitializeDefaultAttributes();
-            AddCharacterAbilities();
+            DuraASC->InitializeStartupAbilities(StartupAbilitySet);
         }
         else
         {
             ApplyAttributeInitEffectToSelf(VitalInitEffectClass, 1.f);
+            DuraASC->ActivateEquippedPassives();
         }
         return;
     }
@@ -277,6 +282,15 @@ void ADuraCharacter::PossessedBy(AController* NewController)
     {
         DuraGameMode->LoadWorldState(GetWorld());
     }
+}
+
+void ADuraCharacter::UnPossessed()
+{
+    if (HasAuthority() && AbilitiesSystemComponent && AbilitiesSystemComponent->GetAvatarActor() == this)
+    {
+        AbilitiesSystemComponent->CancelAllAbilities();
+    }
+    Super::UnPossessed();
 }
 
 void ADuraCharacter::LoadProgress()
@@ -290,7 +304,7 @@ void ADuraCharacter::LoadProgress()
         if(SaveData->bFirstTimeLoadIn)
         {
             InitializeDefaultAttributes();
-            AddCharacterAbilities();
+            CastChecked<UDuraAbilitySystemComponent>(AbilitiesSystemComponent)->InitializeStartupAbilities(StartupAbilitySet);
         }
         else
         {

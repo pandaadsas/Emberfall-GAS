@@ -99,6 +99,5 @@ protected:
     UDuraAbilitySystemComponent* GetDuraASC();
     UDuraAttributeSet* GetDuraAS();
     
-    UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Widget Data")
-	TObjectPtr<UAbilityInfo> AbilityInfoDataTable;
+    const UAbilityInfo* GetAbilityCatalog() const;
 };

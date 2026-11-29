@@ -12,7 +12,7 @@ public class Dura : ModuleRules
 			"EnhancedInput", "GameplayAbilities", "GameplayTags", "UMG", "ModelViewViewModel" });
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "GameplayTasks", "NavigationSystem", "Niagara", "AIModule",
-            "Slate", "SlateCore", "Sockets", "Networking" });
+            "Slate", "SlateCore", "Sockets", "Networking", "EngineSettings" });
 
 		
 		// Uncomment if you are using online features

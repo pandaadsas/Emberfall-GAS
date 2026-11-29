@@ -23,6 +23,9 @@ struct FDuraAbilityInfo
     UPROPERTY(BlueprintReadOnly)
     FGameplayTag StatusTag = FGameplayTag();
 
+    UPROPERTY(BlueprintReadOnly)
+    int32 AbilityLevel = 0;
+
     UPROPERTY(EditDefaultsOnly, BlueprintReadOnly)
     FGameplayTag CooldownTag = FGameplayTag();
 

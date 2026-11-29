@@ -17,10 +17,12 @@ void USpellMenuWidgetController::BindCallbacksToDependencies()
 {
     GetDuraASC()->AbilityStatusChanged.AddLambda([this](const FGameplayTag& AbilityTag, const FGameplayTag& StatusTag, int32 NewLevel)
     {
-        if(AbilityInfoDataTable)
+        if (const UAbilityInfo* Catalog = GetAbilityCatalog())
         {
-            FDuraAbilityInfo Info = AbilityInfoDataTable->FindAbilityInfoForTag(AbilityTag);
+            FDuraAbilityInfo Info = Catalog->FindAbilityInfoForTag(AbilityTag);
             Info.StatusTag = StatusTag;
+            Info.AbilityLevel = NewLevel;
+            Info.InputTag = GetDuraASC()->GetSlotFromAbilityTag(AbilityTag);
             AbilityInfoDelegate.Broadcast(Info);
         }
 
@@ -59,9 +61,10 @@ void USpellMenuWidgetController::BindCallbacksToDependencies()
 
 void USpellMenuWidgetController::SpellGlobeSelected(const FGameplayTag& AbilityTag)
 {
-    if(bWaitingForEquipSelection && AbilityInfoDataTable)
+    const UAbilityInfo* Catalog = GetAbilityCatalog();
+    if (bWaitingForEquipSelection && Catalog)
     {
-        const FGameplayTag SelectedAbilityType = AbilityInfoDataTable->FindAbilityInfoForTag(AbilityTag).AbilityType;
+        const FGameplayTag SelectedAbilityType = Catalog->FindAbilityInfoForTag(AbilityTag).AbilityType;
         StopWaitForEquipDelegate.Broadcast(SelectedAbilityType);
         bWaitingForEquipSelection = false;
     }
@@ -109,9 +112,10 @@ void USpellMenuWidgetController::SpendPointButtonPressed()
 
 void USpellMenuWidgetController::GlobeDeSelect()
 {
-    if(bWaitingForEquipSelection && AbilityInfoDataTable)
+    const UAbilityInfo* Catalog = GetAbilityCatalog();
+    if (bWaitingForEquipSelection && Catalog)
     {
-        const FGameplayTag SelectedAbilityType = AbilityInfoDataTable->FindAbilityInfoForTag(SelectedAbility.AbilityTag).AbilityType;
+        const FGameplayTag SelectedAbilityType = Catalog->FindAbilityInfoForTag(SelectedAbility.AbilityTag).AbilityType;
         StopWaitForEquipDelegate.Broadcast(SelectedAbilityType);
         bWaitingForEquipSelection = false;
     }
@@ -123,9 +127,10 @@ void USpellMenuWidgetController::GlobeDeSelect()
 
 void USpellMenuWidgetController::EquipButtonPressed()
 {
-    if(!AbilityInfoDataTable) return;
+    const UAbilityInfo* Catalog = GetAbilityCatalog();
+    if (!Catalog) return;
 
-    const FGameplayTag& AbilityType = AbilityInfoDataTable->FindAbilityInfoForTag(SelectedAbility.AbilityTag).AbilityType;
+    const FGameplayTag& AbilityType = Catalog->FindAbilityInfoForTag(SelectedAbility.AbilityTag).AbilityType;
     
     WaitForEquipDelegate.Broadcast(AbilityType);
     bWaitingForEquipSelection = true;
@@ -139,11 +144,12 @@ void USpellMenuWidgetController::EquipButtonPressed()
 
 void USpellMenuWidgetController::SpellRowGlobePressed(const FGameplayTag& SlotTag, const FGameplayTag& AbilityType)
 {
-    if(!bWaitingForEquipSelection || !AbilityInfoDataTable) return;
+    const UAbilityInfo* Catalog = GetAbilityCatalog();
+    if (!bWaitingForEquipSelection || !Catalog) return;
 
     //校验所选技能与槽位的类型是否匹配
     //（攻击型技能不能装进被动槽，反之亦然）
-    const FGameplayTag& SelectedAbilityType = AbilityInfoDataTable->FindAbilityInfoForTag(SelectedAbility.AbilityTag).AbilityType;
+    const FGameplayTag& SelectedAbilityType = Catalog->FindAbilityInfoForTag(SelectedAbility.AbilityTag).AbilityType;
     if(!SelectedAbilityType.MatchesTagExact(AbilityType)) return;
 
     GetDuraASC()->ServerEquipAbility(SelectedAbility.AbilityTag, SlotTag);
@@ -163,14 +169,18 @@ void USpellMenuWidgetController::OnAbilityEquipped(const FGameplayTag& AbilityTa
     //若 PrevSlot 是有效槽位则广播空信息（用于清空已装备技能的旧槽位显示）
     AbilityInfoDelegate.Broadcast(LastSlotInfo);
 
-    if(AbilityInfoDataTable)
+    if (const UAbilityInfo* Catalog = GetAbilityCatalog())
     {
-        FDuraAbilityInfo Info = AbilityInfoDataTable->FindAbilityInfoForTag(AbilityTag);
+        FDuraAbilityInfo Info = Catalog->FindAbilityInfoForTag(AbilityTag);
         Info.StatusTag = StatusTag;
         Info.InputTag = Slot;
+        if (const FGameplayAbilitySpec* Spec = GetDuraASC()->GetSpecFromAbilityTag(AbilityTag))
+        {
+            Info.AbilityLevel = Spec->Level;
+        }
         AbilityInfoDelegate.Broadcast(Info);
 
-        StopWaitForEquipDelegate.Broadcast(AbilityInfoDataTable->FindAbilityInfoForTag(AbilityTag).AbilityType);
+        StopWaitForEquipDelegate.Broadcast(Info.AbilityType);
     }
 
     SpellGlobeReassignedDelegate.Broadcast(AbilityTag);

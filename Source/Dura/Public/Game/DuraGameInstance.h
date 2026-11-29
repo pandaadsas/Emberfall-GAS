@@ -6,6 +6,8 @@
 #include "Engine/GameInstance.h"
 #include "DuraGameInstance.generated.h"
 
+class UAbilityInfo;
+
 /**
  * 
  */
@@ -14,6 +16,12 @@ class DURA_API UDuraGameInstance : public UGameInstance
 {
 	GENERATED_BODY()
 public:
+    UPROPERTY(EditDefaultsOnly, Category = "Abilities")
+    TObjectPtr<UAbilityInfo> AbilityCatalog;
+
+#if WITH_EDITOR
+    static const UAbilityInfo* GetDefaultAbilityCatalog();
+#endif
     
     UPROPERTY()
     FName PlayerStartTag = FName();

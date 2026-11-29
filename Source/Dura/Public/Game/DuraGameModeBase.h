@@ -7,7 +7,6 @@
 #include "DuraGameModeBase.generated.h"
 
 class UCharacterClassInfo;
-class UAbilityInfo;
 class UMVVM_LoadSlot;
 class USaveGame;
 class ULoadScreenSaveGame;
@@ -58,9 +57,6 @@ public:
 
     UPROPERTY(EditDefaultsOnly, Category= "Character Class Defaults")
 	TObjectPtr<UCharacterClassInfo> CharacterClassInfo;
-
-    UPROPERTY(EditDefaultsOnly, Category= "Ability Info")
-    TObjectPtr<UAbilityInfo> AbilityInfo;
 
     UPROPERTY(EditDefaultsOnly, Category= "LootTiers")
     TObjectPtr<ULootTiers> LootTiers;

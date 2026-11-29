@@ -146,7 +146,6 @@ protected:
 
 	void ApplyAttributeInitEffectToSelf(TSubclassOf<UGameplayEffect> AttributeInitEffectClass, float Level) const;
 
-	void AddCharacterAbilities();
 
 	/* 消融效果 */
 	void Dissolve();
@@ -187,12 +186,6 @@ protected:
     UPROPERTY(EditDefaultsOnly)
     TObjectPtr<UDebuffNiagaraComponent> StunnedDebuffComponent;
 private:
-
-	UPROPERTY(EditDefaultsOnly, Category="Abilities")
-	TArray<TSubclassOf<UGameplayAbility>> StartupAbilities;
-
-    UPROPERTY(EditDefaultsOnly, Category="Abilities")
-	TArray<TSubclassOf<UGameplayAbility>> StartupPassiveAbilities;
 
 	UPROPERTY(EditAnywhere, Category = "Combat")
 	TObjectPtr<UAnimMontage> HitReactMontage;

@@ -268,15 +268,6 @@ void ADuraCharacterBase::ApplyAttributeInitEffectToSelf(TSubclassOf<UGameplayEff
 	GetAbilitySystemComponent()->ApplyGameplayEffectSpecToTarget(*GameplaySpecHandle.Data.Get(), AbilitiesSystemComponent);
 }
 
-void ADuraCharacterBase::AddCharacterAbilities()
-{
-	UDuraAbilitySystemComponent* DuraASC = CastChecked<UDuraAbilitySystemComponent>(AbilitiesSystemComponent);
-	if (!HasAuthority()) return;
-
-	DuraASC->AddCharacterAbilities(StartupAbilities);
-	DuraASC->AddCharacterPassiveAbilities(StartupPassiveAbilities);  
-}
-
 void ADuraCharacterBase::Dissolve()
 {
 	if (IsValid(DissolveMaterialInstance))

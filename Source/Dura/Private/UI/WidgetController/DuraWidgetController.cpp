@@ -4,6 +4,7 @@
 #include "UI/WidgetController/DuraWidgetController.h"
 
 #include "AbilitySystem/DuraAbilitySystemComponent.h"
+#include "AbilitySystem/DuraAbilitySystemLibrary.h"
 #include "AbilitySystem/DuraAttributeSet.h"
 #include "Player/DuraPlayerState.h"
 #include "Player/DuraPlayerController.h"
@@ -28,18 +29,26 @@ void UDuraWidgetController::BindCallbacksToDependencies()
 
 void UDuraWidgetController::BroadcastAbilityInfo()
 {
-    if(!GetDuraASC()->bStartupAbilitiesGiven)return;
+    const UAbilityInfo* Catalog = GetAbilityCatalog();
+    if (!Catalog || !GetDuraASC()->bStartupAbilitiesGiven) return;
 
     FForEachAbility BroadcastDelegate;
-    BroadcastDelegate.BindLambda([this](const FGameplayAbilitySpec& AbilitySpec) 
+    BroadcastDelegate.BindLambda([this, Catalog](const FGameplayAbilitySpec& AbilitySpec)
     {
-        FDuraAbilityInfo AbilityInfo = AbilityInfoDataTable->FindAbilityInfoForTag(UDuraAbilitySystemComponent::GetAbilityTagFromSpec(AbilitySpec));
+        FDuraAbilityInfo AbilityInfo = Catalog->FindAbilityInfoForTag(UDuraAbilitySystemComponent::GetAbilityTagFromSpec(AbilitySpec));
+        if (!AbilityInfo.AbilityTag.IsValid()) return;
         AbilityInfo.InputTag = UDuraAbilitySystemComponent::GetSlotFromSpec(AbilitySpec);
         AbilityInfo.StatusTag = UDuraAbilitySystemComponent::GetStatusFromSpec(AbilitySpec);
+        AbilityInfo.AbilityLevel = AbilitySpec.Level;
         AbilityInfoDelegate.Broadcast(AbilityInfo);
     });
 
     GetDuraASC()->ForEachAbility(BroadcastDelegate);
+}
+
+const UAbilityInfo* UDuraWidgetController::GetAbilityCatalog() const
+{
+    return UDuraAbilitySystemLibrary::GetAbilityInfo(PlayerState);
 }
 
 ADuraPlayerController* UDuraWidgetController::GetDuraPC()

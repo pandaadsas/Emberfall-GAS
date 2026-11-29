@@ -96,8 +96,13 @@ void UDuraOverlayWidgetController::OnAbilityEquipped(const FGameplayTag& Ability
     //若 PrevSlot 是有效槽位则广播空信息（用于清空已装备技能的旧槽位显示）
     AbilityInfoDelegate.Broadcast(LastSlotInfo);
 
-    if(!AbilityInfoDataTable) return;
-    FDuraAbilityInfo Info = AbilityInfoDataTable->FindAbilityInfoForTag(AbilityTag);
+    const UAbilityInfo* Catalog = GetAbilityCatalog();
+    if (!Catalog) return;
+    FDuraAbilityInfo Info = Catalog->FindAbilityInfoForTag(AbilityTag);
+    if (const FGameplayAbilitySpec* Spec = CastChecked<UDuraAbilitySystemComponent>(AbilitySystemComponent)->GetSpecFromAbilityTag(AbilityTag))
+    {
+        Info.AbilityLevel = Spec->Level;
+    }
     Info.StatusTag = StatusTag;
     Info.InputTag = Slot;
     AbilityInfoDelegate.Broadcast(Info);

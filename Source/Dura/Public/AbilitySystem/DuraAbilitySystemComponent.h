@@ -17,6 +17,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FDeactivatePassiveAbility, const FGameplayTa
 DECLARE_MULTICAST_DELEGATE_TwoParams(FActivatePassiveEffect, const FGameplayTag& /*能力标签*/, bool /*是否激活*/);
 
 class ULoadScreenSaveGame;
+class UDuraAbilitySet;
 /**
  * 
  */
@@ -37,8 +38,8 @@ public:
     void AddCharacterAbilitiesFromSaveData(ULoadScreenSaveGame* SaveData);
 
 	void AbilityActorInfoSet();
-	void AddCharacterAbilities(const TArray<TSubclassOf<UGameplayAbility>>& Abilities);
-	void AddCharacterPassiveAbilities(const TArray<TSubclassOf<UGameplayAbility>>& PassiveAbilities);
+    void InitializeStartupAbilities(const UDuraAbilitySet* AbilitySet);
+    void ActivateEquippedPassives();
 
 	
     bool bStartupAbilitiesGiven = false;
@@ -96,4 +97,7 @@ protected:
 
     UFUNCTION(Client, Reliable)
     void ClientUpdateAbilityStatus(const FGameplayTag& AbilityTag, const FGameplayTag& StatusTag, int32 AbilityLevel);
+
+private:
+    void NotifyStartupAbilitiesGiven();
 };

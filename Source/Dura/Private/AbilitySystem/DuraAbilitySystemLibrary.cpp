@@ -9,6 +9,7 @@
 #include "UI/WidgetController/DuraOverlayWidgetController.h"
 #include "UI/WidgetController/AttributeMenuWidgetController.h"
 #include "Game/DuraGameModeBase.h"
+#include "Game/DuraGameInstance.h"
 #include "AbilitySystemComponent.h"
 #include "DuraAbilitiesTypes.h"
 #include "Interaction/CombatInterface.h"
@@ -235,9 +236,9 @@ UCharacterClassInfo* UDuraAbilitySystemLibrary::GetCharacterClassInfo(const UObj
 
 UAbilityInfo* UDuraAbilitySystemLibrary::GetAbilityInfo(const UObject* WorldContextObject)
 {
-    ADuraGameModeBase* GameMode = Cast<ADuraGameModeBase>(UGameplayStatics::GetGameMode(WorldContextObject));
-	if (GameMode == nullptr) return nullptr;
-	return GameMode->AbilityInfo;
+    const UDuraGameInstance* Instance = WorldContextObject
+        ? Cast<UDuraGameInstance>(UGameplayStatics::GetGameInstance(WorldContextObject)) : nullptr;
+    return Instance ? Instance->AbilityCatalog.Get() : nullptr;
 }
 
 ULootTiers* UDuraAbilitySystemLibrary::GetLootTiers(const UObject* WorldContextObject)
