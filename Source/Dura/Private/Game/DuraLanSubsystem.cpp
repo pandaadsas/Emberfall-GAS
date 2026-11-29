@@ -13,6 +13,8 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Game/DuraGameModeBase.h"
 #include "Game/DuraLanMatchDefinition.h"
+#include "GameFeaturePluginOperationResult.h"
+#include "GameFeaturesSubsystem.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/IPv4/IPv4Address.h"
@@ -51,10 +53,18 @@ namespace
     constexpr double QueryRetryDelay = 0.4;
     constexpr float LanMaxFrameRate = 60.f;
     const FName LanFrameRateLimitTag(TEXT("Dura.Lan.FrameRateLimit"));
+    constexpr TCHAR Dungeon2Feature[] = TEXT("DuraDungeon2");
+    const FName Dungeon2Match(TEXT("DA_LanDungeon2"));
 
     bool IsMainMenu(UWorld* World)
     {
         return World && UGameplayStatics::GetCurrentLevelName(World) == TEXT("MainMenu");
+    }
+
+    bool IsDungeon2Enabled()
+    {
+        return UGameFeaturesSubsystem::Get().IsGameFeaturePluginActiveByName(Dungeon2Feature)
+            && UDuraAssetManager::Get().FindFeatureMatch(Dungeon2Match);
     }
 
     TArray<uint8> MakeRoomQuery(uint32 Nonce)
@@ -139,6 +149,15 @@ namespace
         {
             if (UDuraLanSubsystem* LAN = GetLanSubsystem(World)) LAN->Leave();
         }));
+    FAutoConsoleCommandWithWorldAndArgs Dungeon2Command(TEXT("Dura.Lan.Dungeon2"), TEXT("Enable (1) or disable (0) the Dungeon2 game feature in the main menu."),
+        FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+        {
+            if (UDuraLanSubsystem* LAN = GetLanSubsystem(World); LAN && Args.Num() == 1
+                && (Args[0] == TEXT("0") || Args[0] == TEXT("1")))
+            {
+                LAN->SetDungeon2Enabled(Args[0] == TEXT("1"));
+            }
+        }));
 #endif
 }
 
@@ -182,7 +201,7 @@ void UDuraLanSubsystem::Deinitialize()
 void UDuraLanSubsystem::Host(FName MatchName)
 {
     UWorld* World = GetWorld();
-    if (State != EState::Idle || !IsMainMenu(World))
+    if (State != EState::Idle || bChangingDungeon2Feature || !IsMainMenu(World))
     {
         return;
     }
@@ -190,6 +209,7 @@ void UDuraLanSubsystem::Host(FName MatchName)
     const UDuraLanMatchDefinition* Definition = UDuraAssetManager::Get().LoadLanMatchDefinition(MatchName.IsNone() ? DefaultMatch : MatchName);
     if (!Definition)
     {
+        UE_LOG(LogDura, Display, TEXT("LAN match %s is unavailable"), *MatchName.ToString());
         Status = LOCTEXT("InvalidMatch", "未找到可用的联机地牢配置。");
         return;
     }
@@ -202,9 +222,64 @@ void UDuraLanSubsystem::Host(FName MatchName)
     UGameplayStatics::OpenLevelBySoftObjectPtr(World, Definition->Map, true, Options);
 }
 
+void UDuraLanSubsystem::SetDungeon2Enabled(bool bEnabled)
+{
+    if (State != EState::Idle || bChangingDungeon2Feature || !IsMainMenu(GetWorld()))
+    {
+        UE_LOG(LogDura, Display, TEXT("LAN Dungeon2 feature changes require the main menu and no active match"));
+        return;
+    }
+
+    UGameFeaturesSubsystem& Features = UGameFeaturesSubsystem::Get();
+    FString PluginURL;
+    if (!Features.GetPluginURLByName(Dungeon2Feature, PluginURL))
+    {
+        Status = LOCTEXT("FeatureMissing", "未找到地牢二扩展。");
+        UE_LOG(LogDura, Error, TEXT("LAN game feature %s is unavailable"), Dungeon2Feature);
+        return;
+    }
+
+    bChangingDungeon2Feature = true;
+    StopDiscovery();
+    Status = bEnabled ? LOCTEXT("FeatureEnabling", "正在启用地牢二…") : LOCTEXT("FeatureDisabling", "正在停用地牢二…");
+    const auto Complete = FGameFeaturePluginChangeStateComplete::CreateUObject(
+        this, &UDuraLanSubsystem::OnDungeon2FeatureChanged, bEnabled);
+    if (bEnabled)
+    {
+        Features.LoadAndActivateGameFeaturePlugin(PluginURL, Complete);
+    }
+    else
+    {
+        Features.DeactivateGameFeaturePlugin(PluginURL, Complete);
+    }
+}
+
+void UDuraLanSubsystem::OnDungeon2FeatureChanged(const UE::GameFeatures::FResult& Result, bool bEnabled)
+{
+    bChangingDungeon2Feature = false;
+    if (Result.HasError() || IsDungeon2Enabled() != bEnabled)
+    {
+        Status = LOCTEXT("FeatureChangeFailed", "地牢二扩展切换失败。");
+        UE_LOG(LogDura, Error, TEXT("LAN Dungeon2 feature change failed: %s"), *Result.GetError());
+        return;
+    }
+
+    Status = bEnabled ? LOCTEXT("FeatureEnabled", "已启用地牢二。") : LOCTEXT("FeatureDisabled", "已停用地牢二。");
+    UE_LOG(LogDura, Display, TEXT("LAN Dungeon2 feature is %s"), bEnabled ? TEXT("active") : TEXT("inactive"));
+    if (IsMainMenu(GetWorld()))
+    {
+        RemovePanel();
+        ShowPanel(false);
+        if (bBrowsingRooms)
+        {
+            RefreshRooms();
+        }
+    }
+}
+
 void UDuraLanSubsystem::FindRooms()
 {
-    if (State != EState::Idle || !IsMainMenu(GetWorld()))
+    if (State != EState::Idle || bChangingDungeon2Feature || !IsMainMenu(GetWorld()))
     {
         return;
     }
@@ -221,7 +296,7 @@ void UDuraLanSubsystem::FindRooms()
 void UDuraLanSubsystem::Join(const FString& Address)
 {
     UWorld* World = GetWorld();
-    if (State != EState::Idle || !IsMainMenu(World))
+    if (State != EState::Idle || bChangingDungeon2Feature || !IsMainMenu(World))
     {
         return;
     }
@@ -240,7 +315,7 @@ void UDuraLanSubsystem::Join(const FString& Address)
 void UDuraLanSubsystem::ConnectToRoom(const FString& Address)
 {
     UWorld* World = GetWorld();
-    if (State != EState::Idle || !IsMainMenu(World))
+    if (State != EState::Idle || bChangingDungeon2Feature || !IsMainMenu(World))
     {
         return;
     }
@@ -251,7 +326,9 @@ void UDuraLanSubsystem::ConnectToRoom(const FString& Address)
         State = EState::Joining;
         SetLanFrameRateLimit(true);
         Status = LOCTEXT("Connecting", "正在连接房主…");
-        PC->ClientTravel(Address, TRAVEL_Absolute);
+        const FString JoinURL = IsDungeon2Enabled()
+            ? FString::Printf(TEXT("%s?%s=%s"), *Address, ADuraGameModeBase::LanFeatureOption, Dungeon2Feature) : Address;
+        PC->ClientTravel(JoinURL, TRAVEL_Absolute);
     }
     else
     {
@@ -337,6 +414,10 @@ void UDuraLanSubsystem::OnNetworkFailure(UWorld* World, UNetDriver* Driver, ENet
         Status = FailureType == ENetworkFailure::PendingConnectionFailure
             ? LOCTEXT("JoinRefused", "加入失败。请确认房间有空位且两台电脑使用同一版本。")
             : LOCTEXT("ConnectionLost", "局域网连接失败或已断开。请检查房主地址和网络。");
+        if (Error.Contains(ADuraGameModeBase::LanFeatureRequiredError))
+        {
+            Status = LOCTEXT("JoinFeatureRequired", "请先启用地牢二，再加入此房间。");
+        }
         SetLanFrameRateLimit(false);
         State = EState::Idle;
     }
@@ -653,7 +734,10 @@ TArray<TSharedPtr<UDuraLanSubsystem::FMatchOption>> UDuraLanSubsystem::GetMatchO
 TSharedRef<SWidget> UDuraLanSubsystem::BuildRoomBrowser()
 {
     const TWeakObjectPtr<UDuraLanSubsystem> WeakThis(this);
-    const auto IsIdle = [WeakThis]() { return WeakThis.IsValid() && WeakThis->State == EState::Idle; };
+    const auto IsIdle = [WeakThis]()
+    {
+        return WeakThis.IsValid() && WeakThis->State == EState::Idle && !WeakThis->bChangingDungeon2Feature;
+    };
     const auto GetSelection = [WeakThis]() -> TSharedPtr<FRoom>
     {
         if (!WeakThis.IsValid() || !WeakThis->RoomList)
@@ -786,7 +870,7 @@ void UDuraLanSubsystem::ShowPanel(bool bInMatch)
     };
     const auto IsIdle = [WeakThis]()
     {
-        return WeakThis.IsValid() && WeakThis->State == EState::Idle;
+        return WeakThis.IsValid() && WeakThis->State == EState::Idle && !WeakThis->bChangingDungeon2Feature;
     };
 
     const bool bShowBrowser = !bInMatch && bBrowsingRooms;
@@ -829,6 +913,20 @@ void UDuraLanSubsystem::ShowPanel(bool bInMatch)
         [
             SNew(STextBlock).Text(LOCTEXT("Title", "局域网双人"))
             .Font(FCoreStyle::GetDefaultFontStyle("Bold", 16))
+        ];
+        Content->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
+        [
+            SNew(SButton)
+            .Text_Lambda([]()
+            {
+                return IsDungeon2Enabled() ? LOCTEXT("DisableDungeon2", "停用地牢二扩展") : LOCTEXT("EnableDungeon2", "启用地牢二扩展");
+            })
+            .IsEnabled_Lambda(IsIdle)
+            .OnClicked_Lambda([WeakThis]()
+            {
+                if (WeakThis.IsValid()) WeakThis->SetDungeon2Enabled(!IsDungeon2Enabled());
+                return FReply::Handled();
+            })
         ];
         if (HostOptions.Num() > 1)
         {

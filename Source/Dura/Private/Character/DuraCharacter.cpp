@@ -274,6 +274,7 @@ void ADuraCharacter::PossessedBy(AController* NewController)
             ApplyAttributeInitEffectToSelf(VitalInitEffectClass, 1.f);
             DuraASC->ActivateEquippedPassives();
         }
+        DuraGameMode->GrantLanFeatureAbilities(*DuraASC);
         return;
     }
 

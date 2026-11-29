@@ -9,7 +9,7 @@ public class Dura : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 	
 		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "InputCore",
-			"EnhancedInput", "GameplayAbilities", "GameplayTags", "UMG", "ModelViewViewModel" });
+			"EnhancedInput", "GameplayAbilities", "GameplayTags", "UMG", "ModelViewViewModel", "GameFeatures" });
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "GameplayTasks", "NavigationSystem", "Niagara", "AIModule",
             "Slate", "SlateCore", "Sockets", "Networking", "EngineSettings" });

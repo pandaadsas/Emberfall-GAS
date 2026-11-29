@@ -11,6 +11,7 @@
 class SWidget;
 class UGameViewportClient;
 class UNetDriver;
+namespace UE::GameFeatures { struct FResult; }
 template <typename ItemType> class SListView;
 
 UCLASS(Config=Game)
@@ -26,6 +27,7 @@ public:
     void FindRooms();
     void Join(const FString& Address);
     void Leave();
+    void SetDungeon2Enabled(bool bEnabled);
 
 private:
     enum class EState { Idle, Hosting, Joining, InMatch, Returning };
@@ -53,6 +55,7 @@ private:
     void OnTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& Error);
     void SetLanFrameRateLimit(bool bEnabled);
     void ConnectToRoom(const FString& Address);
+    void OnDungeon2FeatureChanged(const UE::GameFeatures::FResult& Result, bool bEnabled);
     void StartAdvertising(UWorld* World);
     void RefreshRooms();
     void StopDiscovery();
@@ -67,6 +70,7 @@ private:
     EState State = EState::Idle;
     bool bHasLanFrameRateLimit = false;
     bool bBrowsingRooms = false;
+    bool bChangingDungeon2Feature = false;
     FText Status;
     FText RoomSearchStatus;
     FString LastAddress;

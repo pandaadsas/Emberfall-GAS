@@ -1,0 +1,12 @@
+{
+    "FileVersion": 3,
+    "Version": 1,
+    "VersionName": "1.0",
+    "FriendlyName": "Emberfall LAN Dungeon 2",
+    "Description": "Adds Dungeon 2 and its match abilities to the LAN menu.",
+    "Category": "Game Features",
+    "CanContainContent": true,
+    "EnabledByDefault": false,
+    "ExplicitlyLoaded": true,
+    "BuiltInInitialFeatureState": "Registered"
+}

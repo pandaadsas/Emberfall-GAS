@@ -14,10 +14,13 @@
 #include "Dura/DuraLogChannels.h"
 #include "DuraAssetManager.h"
 #include "Game/DuraLanMatchDefinition.h"
+#include "Game/DuraLanMatchFeatureAction.h"
+#include "AbilitySystem/DuraAbilitySystemComponent.h"
 #include "GameFramework/Character.h"
 #include "Character/DuraEnemy.h"
 #include "Components/CapsuleComponent.h"
 #include "NavigationSystem.h"
+#include "Player/DuraPlayerState.h"
 #include "TimerManager.h"
 
 void ADuraGameModeBase::InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage)
@@ -31,6 +34,10 @@ void ADuraGameModeBase::InitGame(const FString& MapName, const FString& Options,
         if (Definition && Definition->Map.ToSoftObjectPath().GetLongPackageName() == GetWorld()->GetPackage()->GetName())
         {
             LanMatchDefinition = Definition;
+            if (const UDuraLanMatchFeatureAction* Action = UDuraAssetManager::Get().FindFeatureMatch(Definition->GetFName()))
+            {
+                LanFeatureName = Action->GetFeatureName();
+            }
             UE_LOG(LogDura, Display, TEXT("LAN match definition %s on %s: capacity %d, encounter at %d"),
                 *MatchName, *MapName, Definition->MaxPlayers, Definition->EncounterMinPlayers);
         }
@@ -54,6 +61,11 @@ void ADuraGameModeBase::PreLogin(const FString& Options, const FString& Address,
         ErrorMessage = FString::Printf(TEXT("LAN room is full (%d players)."), LanMatchDefinition->MaxPlayers);
         return;
     }
+    if (!LanFeatureName.IsEmpty() && UGameplayStatics::ParseOption(Options, LanFeatureOption) != LanFeatureName)
+    {
+        ErrorMessage = LanFeatureRequiredError;
+        return;
+    }
 
     Super::PreLogin(Options, Address, UniqueId, ErrorMessage);
 }
@@ -67,6 +79,46 @@ void ADuraGameModeBase::PostLogin(APlayerController* NewPlayer)
     {
         GetWorldTimerManager().SetTimerForNextTick(this, &ADuraGameModeBase::SpawnLanEncounter);
     }
+}
+
+void ADuraGameModeBase::GrantLanFeatureAbilities(UDuraAbilitySystemComponent& ASC) const
+{
+    if (LanMatchDefinition)
+    {
+        if (UDuraLanMatchFeatureAction* Action = UDuraAssetManager::Get().FindFeatureMatch(LanMatchDefinition->GetFName()))
+        {
+            Action->GrantPlayerAbilities(ASC);
+        }
+    }
+}
+
+void ADuraGameModeBase::Logout(AController* Exiting)
+{
+    if (!LanFeatureName.IsEmpty() && LanMatchDefinition && Exiting)
+    {
+        UDuraLanMatchFeatureAction* Action = UDuraAssetManager::Get().FindFeatureMatch(LanMatchDefinition->GetFName());
+        const ADuraPlayerState* State = Exiting->GetPlayerState<ADuraPlayerState>();
+        if (Action && State)
+        {
+            if (UDuraAbilitySystemComponent* ASC = Cast<UDuraAbilitySystemComponent>(State->GetAbilitySystemComponent()))
+            {
+                Action->RemovePlayerAbilities(*ASC);
+            }
+        }
+    }
+    Super::Logout(Exiting);
+}
+
+void ADuraGameModeBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    if (!LanFeatureName.IsEmpty() && LanMatchDefinition)
+    {
+        if (UDuraLanMatchFeatureAction* Action = UDuraAssetManager::Get().FindFeatureMatch(LanMatchDefinition->GetFName()))
+        {
+            Action->RemoveMatchAbilities(GetWorld());
+        }
+    }
+    Super::EndPlay(EndPlayReason);
 }
 
 void ADuraGameModeBase::SpawnLanEncounter()

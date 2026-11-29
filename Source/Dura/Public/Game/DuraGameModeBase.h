@@ -12,6 +12,7 @@ class USaveGame;
 class ULoadScreenSaveGame;
 class ULootTiers;
 class UDuraLanMatchDefinition;
+class UDuraAbilitySystemComponent;
 /**
  * 
  */
@@ -22,15 +23,20 @@ class DURA_API ADuraGameModeBase : public AGameModeBase
 	
 public:
     static constexpr const TCHAR* LanMatchOption = TEXT("DuraLAN");
+    static constexpr const TCHAR* LanFeatureOption = TEXT("DuraLanFeature");
+    static constexpr const TCHAR* LanFeatureRequiredError = TEXT("Enable the matching LAN game feature before joining.");
 
     virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
     virtual void PreLogin(const FString& Options, const FString& Address,
         const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
 
     virtual void PostLogin(APlayerController* NewPlayer) override;
+    virtual void Logout(AController* Exiting) override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
     bool IsLanMatch() const { return bLanMatch; }
     const UDuraLanMatchDefinition* GetLanMatchDefinition() const { return LanMatchDefinition; }
+    void GrantLanFeatureAbilities(UDuraAbilitySystemComponent& ASC) const;
 
     void SaveSlotData(UMVVM_LoadSlot* LoadSlot, int32 SlotIndex);
 
@@ -85,6 +91,7 @@ private:
     UPROPERTY()
     TObjectPtr<const UDuraLanMatchDefinition> LanMatchDefinition;
 
+    FString LanFeatureName;
     bool bLanMatch = false;
     bool bLanEncounterSpawned = false;
     TWeakObjectPtr<AActor> LanStart;

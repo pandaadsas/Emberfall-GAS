@@ -7,6 +7,7 @@
 #include "DuraAssetManager.generated.h"
 
 class UDuraLanMatchDefinition;
+class UDuraLanMatchFeatureAction;
 
 /**
  * 
@@ -18,8 +19,14 @@ class DURA_API UDuraAssetManager : public UAssetManager
 public:
 	static UDuraAssetManager& Get();
     const UDuraLanMatchDefinition* LoadLanMatchDefinition(FName Name) const;
+    UDuraLanMatchFeatureAction* FindFeatureMatch(FName MatchName) const;
+    bool RegisterFeatureMatch(UDuraLanMatchFeatureAction& Action);
+    void UnregisterFeatureMatch(UDuraLanMatchFeatureAction& Action);
 
 protected:
 
 	virtual void StartInitialLoading() override;
+
+private:
+    TMap<FName, TWeakObjectPtr<UDuraLanMatchFeatureAction>> ActiveFeatureMatches;
 };

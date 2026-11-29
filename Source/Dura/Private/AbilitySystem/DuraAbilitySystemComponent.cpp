@@ -77,20 +77,55 @@ void UDuraAbilitySystemComponent::InitializeStartupAbilities(const UDuraAbilityS
     if (!IsOwnerActorAuthoritative() || bStartupAbilitiesGiven) return;
     if (!ensureMsgf(AbilitySet, TEXT("Missing startup ability set for %s"), *GetNameSafe(GetAvatarActor()))) return;
 
-    for (const FDuraAbilitySetEntry& Entry : AbilitySet->Abilities)
+    GrantAbilitySet(*AbilitySet, nullptr);
+    ActivateEquippedPassives();
+    NotifyStartupAbilitiesGiven();
+}
+
+TArray<FGameplayAbilitySpecHandle> UDuraAbilitySystemComponent::GrantAbilitySet(const UDuraAbilitySet& AbilitySet, UObject* Source)
+{
+    TArray<FGameplayAbilitySpecHandle> Handles;
+    if (!IsOwnerActorAuthoritative()) return Handles;
+
+    const FDuraGameplayTags& Tags = FDuraGameplayTags::Get();
+    for (const FDuraAbilitySetEntry& Entry : AbilitySet.Abilities)
     {
         if (!Entry.Ability || FindAbilitySpecFromClass(Entry.Ability)) continue;
 
-        FGameplayAbilitySpec Spec(Entry.Ability, Entry.Level);
-        if (Entry.DefaultSlot.IsValid() && SlotIsEmpty(Entry.DefaultSlot))
+        FGameplayAbilitySpec Spec(Entry.Ability, Entry.Level, INDEX_NONE, Source);
+        const bool bCanEquip = !Entry.DefaultSlot.IsValid() || SlotIsEmpty(Entry.DefaultSlot);
+        if (Entry.DefaultSlot.IsValid() && bCanEquip)
         {
             Spec.GetDynamicSpecSourceTags().AddTag(Entry.DefaultSlot);
         }
-        Spec.GetDynamicSpecSourceTags().AddTag(FDuraGameplayTags::Get().Abilities_Status_Equipped);
-        GiveAbility(Spec);
+        Spec.GetDynamicSpecSourceTags().AddTag(bCanEquip ? Tags.Abilities_Status_Equipped : Tags.Abilities_Status_UnLocked);
+        const FGameplayAbilitySpecHandle Handle = GiveAbility(Spec);
+        if (Handle.IsValid())
+        {
+            Handles.Add(Handle);
+        }
     }
-    ActivateEquippedPassives();
-    NotifyStartupAbilitiesGiven();
+    return Handles;
+}
+
+int32 UDuraAbilitySystemComponent::RemoveAbilitySet(const TArray<FGameplayAbilitySpecHandle>& Handles, const UObject* Source)
+{
+    if (!Source || !IsOwnerActorAuthoritative()) return 0;
+
+    int32 Removed = 0;
+    for (const FGameplayAbilitySpecHandle Handle : Handles)
+    {
+        if (const FGameplayAbilitySpec* Spec = FindAbilitySpecFromHandle(Handle); Spec && Spec->SourceObject.Get() == Source)
+        {
+            if (Spec->IsActive() && IsPassiveAbility(*Spec))
+            {
+                MultiCastActivatePassiveEffect(GetAbilityTagFromSpec(*Spec), false);
+            }
+            ClearAbility(Handle);
+            ++Removed;
+        }
+    }
+    return Removed;
 }
 
 void UDuraAbilitySystemComponent::ActivateEquippedPassives()
@@ -108,7 +143,13 @@ void UDuraAbilitySystemComponent::ActivateEquippedPassives()
     }
     for (const FGameplayAbilitySpecHandle Handle : ToActivate)
     {
-        TryActivateAbility(Handle);
+        if (TryActivateAbility(Handle))
+        {
+            if (const FGameplayAbilitySpec* Spec = FindAbilitySpecFromHandle(Handle))
+            {
+                MultiCastActivatePassiveEffect(GetAbilityTagFromSpec(*Spec), true);
+            }
+        }
     }
 }
 

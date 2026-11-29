@@ -40,6 +40,8 @@ public:
 	void AbilityActorInfoSet();
     void InitializeStartupAbilities(const UDuraAbilitySet* AbilitySet);
     void ActivateEquippedPassives();
+    TArray<FGameplayAbilitySpecHandle> GrantAbilitySet(const UDuraAbilitySet& AbilitySet, UObject* Source);
+    int32 RemoveAbilitySet(const TArray<FGameplayAbilitySpecHandle>& Handles, const UObject* Source);
 
 	
     bool bStartupAbilitiesGiven = false;

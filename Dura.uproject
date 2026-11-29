@@ -44,6 +44,14 @@
 		{
 			"Name": "ModelViewViewModel",
 			"Enabled": true
+		},
+		{
+			"Name": "GameFeatures",
+			"Enabled": true
+		},
+		{
+			"Name": "DuraDungeon2",
+			"Enabled": true
 		}
 	]
 }

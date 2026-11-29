@@ -7,12 +7,12 @@ PROFILE_FOLDER = "/Game/Blueprints/Game/LanMatches"
 SPEAR_ENEMY = "/Game/Blueprints/Character/Goblin_Spear/BP_GoblineSpear.BP_GoblineSpear_C"
 
 
-def create_profile(map_name, display_name, match_id, capacity, encounter_players, offsets):
+def create_profile(map_name, display_name, match_id, capacity, encounter_players, offsets, folder=PROFILE_FOLDER):
     asset_name = f"DA_Lan{map_name}"
-    asset_path = f"{PROFILE_FOLDER}/{asset_name}"
+    asset_path = f"{folder}/{asset_name}"
     if unreal.EditorAssetLibrary.does_asset_exist(asset_path):
         unreal.log(f"LAN_PROFILE_EXISTS {asset_path}")
-        return
+        return unreal.load_asset(asset_path)
 
     world = unreal.load_asset(f"/Game/Maps/{map_name}.{map_name}")
     enemy_class = unreal.load_class(None, SPEAR_ENEMY)
@@ -32,7 +32,7 @@ def create_profile(map_name, display_name, match_id, capacity, encounter_players
     factory = unreal.DataAssetFactory()
     factory.set_editor_property("data_asset_class", unreal.DuraLanMatchDefinition)
     profile = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
-        asset_name, PROFILE_FOLDER, unreal.DuraLanMatchDefinition, factory
+        asset_name, folder, unreal.DuraLanMatchDefinition, factory
     )
     if profile is None:
         raise RuntimeError(f"Could not create {asset_path}")
@@ -46,9 +46,9 @@ def create_profile(map_name, display_name, match_id, capacity, encounter_players
     if not unreal.EditorAssetLibrary.save_loaded_asset(profile):
         raise RuntimeError(f"Could not save {asset_path}")
     unreal.log(f"LAN_PROFILE_CREATED {asset_path}")
+    return profile
 
 
-create_profile("Dungeon1", "地牢一", "592E10DA3A4C4D01526D03C23C805B41", 2, 2,
-               [(780, -100, 0), (940, 120, 0)])
-create_profile("Dungeon2", "地牢二", "4A571FC97AF3451E3D21926F337A8840", 3, 2,
-               [(350, -100, 0), (500, 120, 0)])
+if __name__ == "__main__":
+    create_profile("Dungeon1", "地牢一", "592E10DA3A4C4D01526D03C23C805B41", 2, 2,
+                   [(780, -100, 0), (940, 120, 0)])
