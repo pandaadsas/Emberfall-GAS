@@ -35,6 +35,7 @@ class DURA_API ADuraGameModeBase : public AGameModeBase
 	
 public:
     static constexpr const TCHAR* LanMatchOption = TEXT("DuraLAN");
+    static constexpr int32 LanMaxPlayers = 2;
 
     virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
     virtual void PreLogin(const FString& Options, const FString& Address,

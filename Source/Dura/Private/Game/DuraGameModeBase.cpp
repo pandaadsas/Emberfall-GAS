@@ -27,7 +27,7 @@ void ADuraGameModeBase::InitGame(const FString& MapName, const FString& Options,
 void ADuraGameModeBase::PreLogin(const FString& Options, const FString& Address,
     const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)
 {
-    if (bLanMatch && GetNumPlayers() >= 2)
+    if (bLanMatch && GetNumPlayers() >= LanMaxPlayers)
     {
         ErrorMessage = TEXT("LAN room is full (2 players).");
         return;
