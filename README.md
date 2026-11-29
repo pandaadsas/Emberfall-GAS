@@ -1,86 +1,114 @@
 # Emberfall｜余烬陨落
 
-> 基于 **Unreal Engine 5.8 · Gameplay Ability System (GAS)** 的暗黑奇幻第三人称 ARPG
-> 全中文注释 · 全中文学习文档 · 个人作品集项目
+> Unreal Engine 5.8 · Gameplay Ability System · 暗黑奇幻第三人称 ARPG · 局域网双人合作
 
-## 项目简介
+一个以 GAS 为核心骨架的动作 RPG 工程。项目基于开源项目 [GAS_Dura](https://github.com/hangge1/GAS_Dura) 改造，**保留其美术资产与技能框架骨架**，在其之上完成了引擎版本升级、全量汉化、联机改造、模块化重构与一套自研编辑器工具。
 
-Emberfall（余烬陨落）是一个以 Epic 官方 **Gameplay Ability System** 为核心骨架的动作 RPG 项目。项目完整跑通了从 **输入 → 技能激活 → GameplayEffect 结算 → 属性更新 → UI 刷新** 的 GAS 全链路数据流，并针对 UE 5.8 做了全量适配与稳定性加固。
+## 上游项目与本项目的边界
 
-## 核心系统
+| 内容 | 来源 |
+| --- | --- |
+| 角色 / 怪物 / 场景美术资产 | 上游 GAS_Dura（MIT） |
+| GAS 技能、属性与伤害结算骨架 | 上游 GAS_Dura（MIT） |
+| **引擎升级、汉化、编辑器工具、联机、数据驱动与 Game Feature** | **本项目改造** |
 
-### 技能系统（GAS）
-- **主动技能**：火弹术（FireBolt）、火爆术（FireBlast）、奥术碎片（ArcaneShards）、奥术光束（BeamSpell）、近战攻击（MeleeAttack）、召唤术（Summon）等
-- **被动技能**：电击连锁（Electrocute）等，基于 Niagara 组件的被动光环表现
-- **冷却 / 消耗**：异步任务监听（`UWaitCooldownChange`、`TargetDataUnderMouse` 自定义 AbilityTask）
-- **减益系统**：灼烧、眩晕等 Debuff，配 `DebuffNiagaraComponent` 表现层
-- **技能解锁与升级**：技能菜单按角色等级解锁，含未解锁文案展示
+## 我做了什么
 
-### 属性与伤害管线
-- `AttributeSet`：4 主属性 + 10 次属性 + 4 系抗性，Tag 驱动的派生属性映射
-- **MMC 派生计算**（MaxHealth / MaxMana 随主属性成长）
-- `ExecCalc_Damage`：护甲 / 护甲穿透、格挡、暴击、抗性完整结算公式
-- 伤害飘字、受击反馈、经验奖励（IncomingXP 事件流）
+### 1. 引擎升级到 UE 5.8
 
-### 角色与世界
-- 玩家 / 敌人双轨初始化（`CharacterClassInfo` 数据驱动，战士 / 游侠 / 元素使三种职业成长曲线）
-- 行为树 AI：索敌服务（寻找最近玩家）、攻击任务、`DuraAIController`
-- 刷怪器（EnemySpawnPoint / SpawnVolume）、关卡传送（MapEntrance）、检查点（CheckPoint）
-- 高亮描边（HighlightInterface）、魔法阵（MagicCircle）、拾取掉落（LootTiers）
+上游工程停留在旧版本，本项目完整迁移到 **UE 5.8.3**：
 
-### UI 架构（MVC / MVVM）
-- 属性菜单 / 技能菜单 / 主界面 Overlay 全套 **WidgetController** 架构（数据与视图解耦）
-- 读档加载屏采用 **ModelViewViewModel** 模式 + FieldNotify 数据绑定
-- 多槽位存档 / 读档（`LoadScreenSaveGame` + SaveInterface 分帧序列化）
+- 清理已弃用 API，适配 `TMap` 语义变化与新增的 const 约束
+- 将历史断言降级为判空，补齐全链路空指针防护
+- 接入 `ModelViewViewModel`、`GameFeatures`、`MotionWarping` 等插件
+- 编译目标 `DuraEditor Win64 Development`，运行模块 `Dura`
 
-### 编辑器工具（自研模块）
-- **GAS 配置校验器（DuraEditor）**：一键扫描全部技能 / 效果 / 数据资产，自动发现配置错误（缺失技能类、无效标签、等级表断档等），详见 [GAS 配置校验器](GAS%20配置校验器/README.md)
+### 2. 全量汉化
 
-## 技术亮点
+- C++ 注释与日志文本全量中文
+- 游戏内文本通过 `LOCTEXT` 与富文本样式表汉化
+- 蓝图内的按钮、提示与技能描述汉化
+- 汉化过程以词表驱动，工具链位于 `tools/l10n_*.py` 与 `tools/message_table.csv`，可重复执行
 
-- **UE 5.8 全量适配**：弃用 API 清理、TMap 语义适配、全面判空加固、断言降级
-- **日志规范**：`LogTemp` 全量替换为项目日志通道 `LogDura`
-- **本地化**：C++ 注释与游戏内文本全量汉化，蓝图文本汉化 + 中文字体回退
-- **文档化**：14 篇全链路源码讲解，覆盖框架启动到投射物表现，并附面试考点速查手册
+### 3. 自研编辑器工具：GAS 配置校验器
 
-## 快速开始
+新增独立编辑器模块 `DuraEditor`，解决「GAS 配置错误只能在运行时才暴露」的问题：
 
-1. 安装 **Unreal Engine 5.8**
-2. 安装 **Visual Studio 2022**（所需组件清单见 `.vsconfig`）
-3. 克隆本仓库，右键 `Dura.uproject` → **Generate Visual Studio project files**
-4. 编译 `Dura` 模块（Development Editor）后启动项目即可
+- 主工具栏按钮 + 可停靠 Nomad Tab 面板
+- 基于 Asset Registry 递归扫描技能、效果与职业配置，检查缺失技能类、非法标签、等级表断档、技能 Tag 重复等
+- 结果按严重度分级，支持筛选、搜索、双击定位资产，可导出报告到 `Saved/GASValidator/`
+- 控制台入口：`Dura.GASValidate`、`Dura.GASValidatorOpen`、`Dura.GASValidatorExport`
 
-> 命名说明：代码中的类名 / 模块名统一以 `Dura` 为前缀，它是本项目的工程代号，保留前缀可以让 C++ 与 Content 资产的引用保持一致。
+源码：[扫描核心](Source/DuraEditor/GasValidatorCore.cpp) · [编辑器子系统](Source/DuraEditor/GasValidatorSubsystem.cpp) · [Slate 面板](Source/DuraEditor/SGasValidatorPanel.cpp)
 
-## 局域网双人合作
+### 4. 局域网双人联机（服务端权威）
 
-两台 Windows 电脑使用同一版本，接入同一局域网后启动游戏。使用编辑器调试时，请选择独立游戏窗口。
+- `UDuraLanSubsystem` 统一承载开房、发现、加入与离开，界面为 C++ Slate 自绘，不依赖 UMG 资产
+- 房主以 **listen server** 开图，击杀与伤害在房主侧结算，客户端接收同步后的属性
+- 房间发现走 **UDP 17777 广播**，同时保留手输 IPv4 直连入口，跨网段场景不依赖广播
+- 容量校验放在 `PreLogin`，满员时返回明确失败原因
+- 双开自测时发现前后台进程争用 GPU 导致移动队列积压，定位后为两端加 60 FPS 上限，退出时恢复原值
 
-1. 房主在主菜单右上角点击 **创建房间**。进入战斗地牢后，将右上角显示的房主地址发给队友。
-2. 队友在主菜单输入房主地址并点击 **加入房间**。地址可以带端口，省略端口时使用 UDP 7777。
-3. 两人分别移动、施法并观察同一敌人的生命值。来宾点击 **离开对局** 后，可以在主菜单重新加入原房间。房主离开时关闭房间。
-4. 如果连接失败，确认房主窗口仍在对局中、两台电脑处于同一局域网，并允许房主的游戏流量通过专用网络防火墙。
+### 5. 数据驱动与 Game Feature（参考 Lyra 思路的轻量实现）
 
-每局最多两人。两人从同一入口进入地牢，队伍到齐后触发遭遇战。击杀由房主结算，队友收到同步的属性和战斗状态。玩家死亡后可在当前地图重生。对局进度保存在当前房间内。
+上游把地牢与开局技能写死在代码里。本项目改为资产驱动：
+
+- `UDuraLanMatchDefinition`：地图、显示名、人数上限、开怪人数与刷怪编排，全部落在数据资产
+- `UDuraAbilitySet`：角色初始技能、等级与默认槽位，服务端授予、客户端初始化
+- `UDuraLanMatchFeatureAction`：Game Feature Action，在插件内注册对局，并记录技能句柄做精确回收
+- `Plugins/GameFeatures/DuraDungeon2`：完整插件化示例，运行时可启停，验证了「注册 → 激活 → 授予与复制 → 退出回收 → 停用清理 → 再激活」整条生命周期
+
+> 说明：这里借鉴的是 Lyra 的**数据驱动 + Game Feature 模块化**思路，并非移植其 `ExperienceManagerComponent`。加载阶段、运行时切换与 `PawnData` 绑定未实现，激活时序由 `UDuraLanSubsystem` 显式驱动 —— 这是为了让联机流程可控而做的取舍。
+
+### 6. 工程化收尾
+
+- 全量 `LogTemp` 替换为项目日志通道 `LogDura`，便于过滤与定位
+- 资产实现 `IsDataValid`，配置错误在保存与命令行校验阶段即报出
+- 运行时自动化测试覆盖经验条、属性点与技能点分配
+- UAT 完整 Cook 与打包流程可复现
+
+## 玩法说明
+
+核心是 GAS 战斗循环：**击杀 → 获得经验 → 升级 → 属性点与技能点 → 在技能菜单按等级解锁技能 → 更强的输出**。配套掉落拾取、消耗品、检查点与死亡重生。
+
+需要说明的是，本项目**没有做关卡制的通关流程**：没有 Boss 结算，也没有胜利界面。地图之间通过 `AMapEntrance` 触发区切换，而联机模式下该入口被显式禁用（传送门只在单机生效），一局对局固定在一张地图内完成。
+
+## 运行
+
+### 直接试玩
+
+在 [Releases](https://github.com/pandaadsas/Emberfall-GAS/releases/latest) 下载 Win64 包，解压后运行 `Windows/Dura.exe`。首次运行需要允许 Windows 防火墙的专用网络访问。
+
+### 从源码构建
+
+1. 安装 **Unreal Engine 5.8** 与 **Visual Studio 2022**（组件清单见 `.vsconfig`）
+2. 右键 `Dura.uproject` → Generate Visual Studio project files
+3. 编译 `DuraEditor Win64 Development`，打开工程即可
+
+### 双人联机
+
+1. 房主在主菜单右上角面板点击「创建房间」，进入地牢后把面板显示的 IPv4 地址发给队友
+2. 队友在主菜单输入该地址（可带端口，省略时用 UDP 7777）加入
+3. 同机自测时两次启动 `Dura.exe`，客户端填 `127.0.0.1`
+
+同一局域网内可直接互连；跨网络需要虚拟局域网工具或端口转发。工程未接入在线子系统，不含 NAT 穿透。
 
 ## 目录结构
 
 ```
 Source/
-  Dura/               游戏运行时模块（GAS / 角色 / AI / UI / 存档 / 世界交互）
-  DuraEditor/         编辑器模块：GAS 配置校验器
-Content/              蓝图 / 地图 / 特效 / 字体等游戏资产
-Data/                 曲线表（升级经验、职业属性成长）
-docs/                 14 篇全链路中文学习文档
-GAS 配置校验器/        DuraEditor 工具的需求设计与使用说明
-tools/                蓝图汉化与批量调试脚本
+  Dura/          运行时模块：GAS、角色、AI、UI、存档、联机
+  DuraEditor/    编辑器模块：GAS 配置校验器
+Plugins/
+  GameFeatures/DuraDungeon2/   插件化地牢示例
+Content/         蓝图、地图、技能、特效、字体
+Data/            升级经验与职业成长曲线
+tools/           资产生成、汉化与构建脚本
+Config/          引擎与项目配置
 ```
 
-## 致谢
+## 致谢与许可
 
-- 本项目基于 [GAS_Dura](https://github.com/hangge1/GAS_Dura)（MIT License，Copyright © 2024-2026 Zhihang Zhang）修改而来，在其基础上完成了 **UE 5.8 适配、稳定性修复、全量中文化、编辑器工具（GAS 配置校验器）与配套文档建设**。
-- 感谢 Epic Games 的 Gameplay Ability System 与相关社区教程对 GAS 学习生态的贡献。
+上游项目：[GAS_Dura](https://github.com/hangge1/GAS_Dura)（MIT License，Copyright © 2024-2026 Zhihang Zhang）。本工程在其基础上完成上述改造，同样以 MIT 协议开源，详见 [LICENSE](LICENSE)。第三方素材与课程资料仍遵循其原始授权。
 
-## License
-
-本项目基于 MIT 协议开源，详见 [LICENSE](LICENSE)。第三方素材、课程资料与外部资源仍遵循其原始授权。
+感谢 Epic Games 的 Gameplay Ability System，以及社区教程对 GAS 学习生态的贡献。

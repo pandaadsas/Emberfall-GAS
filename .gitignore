@@ -64,13 +64,20 @@ PipInstall/
 # --- 本地文档（不入库）---
 学习文档/
 优化方案/
+最新分析文档/
+docs/
+GAS 配置校验器/
+ARCHITECTURE_ROADMAP.md
+tools/l10n_changes.md
 
 # --- 工具工作日志（过程产物）---
 *_out.txt
 tools/_dbg.bat
 tools/_tmp_dump.py
-docs/
 
-# Local Codex working files
+# --- 本地工作区 ---
 .codex/
+.workbuddy/
+.git-rewrite/
+.git-rewrite-*/
 /AGENTS.md
