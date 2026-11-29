@@ -70,3 +70,7 @@ PipInstall/
 tools/_dbg.bat
 tools/_tmp_dump.py
 docs/
+
+# Local Codex working files
+.codex/
+/AGENTS.md
