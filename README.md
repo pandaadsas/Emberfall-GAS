@@ -10,7 +10,7 @@
 | --- | --- |
 | 角色 / 怪物 / 场景美术资产 | 上游 GAS_Dura（MIT） |
 | GAS 技能、属性与伤害结算骨架 | 上游 GAS_Dura（MIT） |
-| **GAS 缺陷修复与重构、引擎升级、联机、数据驱动与 Game Feature、编辑器工具、汉化** | **本项目改造** |
+| **GAS 缺陷修复与重构、引擎升级、联机、数据驱动与 Game Feature、编辑器工具、界面本地化** | **本项目改造** |
 
 ## 我做了什么
 
@@ -149,12 +149,11 @@ GAS 大量依赖委托，漏解绑是最容易埋雷的地方，这里修了三�
 - 运行时自动化测试覆盖三类风险：进度点数分配（`Dura.Runtime.GAS.ProgressionPoints`）、ASC 重复初始化通知（`Dura.Runtime.GAS.ReinitializingActorInfoNotifiesOnce`）、HUD 经验条边界（`Dura.Runtime.UI.InitialAndMaxLevelXP`）
 - UAT 完整 Cook 与打包流程可复现
 
-### 7. 全量汉化
+### 7. 界面本地化
 
-- C++ 注释与日志文本全量中文
-- 游戏内文本通过 `LOCTEXT` 与富文本样式表汉化，界面接入中文字体回退
-- 蓝图内的按钮、提示与技能描述汉化，技能基类的 `GetDescription` / `GetNextLevelDescription` / `GetLockedDescription` 一并处理
-- 汉化过程以词表驱动，工具链位于 `tools/l10n_*.py` 与 `tools/message_table.csv`，可重复执行
+阅读上游工程源码时顺手把面向玩家的界面文本换成了中文：主菜单、读档界面、技能菜单、属性面板与 HUD 提示，技能描述也一并处理，包括未解锁状态和满级时的提示文案。另外配置了中文字体回退，避免缺字。
+
+代码本身沿用英文命名与注释，便于和上游对照。
 
 ## 玩法说明
 
@@ -193,7 +192,7 @@ Plugins/
   GameFeatures/DuraDungeon2/   插件化地牢示例
 Content/         蓝图、地图、技能、特效、字体
 Data/            升级经验与职业成长曲线
-tools/           资产生成、汉化与构建脚本
+tools/           资产生成与构建脚本
 Config/          引擎与项目配置
 ```
 
