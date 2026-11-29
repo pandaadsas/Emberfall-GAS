@@ -32,6 +32,8 @@ namespace
 {
     const FName LanMap(TEXT("/Game/Maps/Dungeon1"));
     constexpr int32 DefaultPort = 7777;
+    constexpr float LanMaxFrameRate = 60.f;
+    const FName LanFrameRateLimitTag(TEXT("Dura.Lan.FrameRateLimit"));
 
     bool IsMainMenu(UWorld* World)
     {
@@ -97,6 +99,7 @@ void UDuraLanSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UDuraLanSubsystem::Deinitialize()
 {
+    SetLanFrameRateLimit(false);
     RemovePanel();
     FCoreUObjectDelegates::PostLoadMapWithWorld.RemoveAll(this);
     if (GEngine)
@@ -116,6 +119,7 @@ void UDuraLanSubsystem::Host()
     }
 
     State = EState::Hosting;
+    SetLanFrameRateLimit(true);
     Status = LOCTEXT("Hosting", "正在创建房间…");
     const FString Options = FString::Printf(TEXT("listen?%s"), ADuraGameModeBase::LanMatchOption);
     UGameplayStatics::OpenLevel(World, LanMap, true, Options);
@@ -140,6 +144,7 @@ void UDuraLanSubsystem::Join(const FString& Address)
     if (APlayerController* PC = GetGameInstance()->GetFirstLocalPlayerController(World))
     {
         State = EState::Joining;
+        SetLanFrameRateLimit(true);
         Status = LOCTEXT("Connecting", "正在连接房主…");
         PC->ClientTravel(HostAddress, TRAVEL_Absolute);
     }
@@ -167,6 +172,7 @@ void UDuraLanSubsystem::OnMapLoaded(UWorld* World)
     RemovePanel();
     if (IsMainMenu(World))
     {
+        SetLanFrameRateLimit(false);
         State = EState::Idle;
         ShowPanel(false);
         return;
@@ -189,6 +195,7 @@ void UDuraLanSubsystem::OnMapLoaded(UWorld* World)
     }
     else
     {
+        SetLanFrameRateLimit(false);
         State = EState::Idle;
     }
 }
@@ -208,6 +215,7 @@ void UDuraLanSubsystem::OnNetworkFailure(UWorld* World, UNetDriver* Driver, ENet
         Status = FailureType == ENetworkFailure::PendingConnectionFailure
             ? LOCTEXT("JoinRefused", "加入失败。请确认房间有空位且两台电脑使用同一版本。")
             : LOCTEXT("ConnectionLost", "局域网连接失败或已断开。请检查房主地址和网络。");
+        SetLanFrameRateLimit(false);
         State = EState::Idle;
     }
 }
@@ -218,7 +226,43 @@ void UDuraLanSubsystem::OnTravelFailure(UWorld* World, ETravelFailure::Type Fail
         && (State == EState::Hosting || State == EState::Joining))
     {
         Status = LOCTEXT("TravelFailed", "无法进入联机关卡。请确认两台电脑使用同一版本。");
+        SetLanFrameRateLimit(false);
         State = EState::Idle;
+    }
+}
+
+void UDuraLanSubsystem::SetLanFrameRateLimit(bool bEnabled)
+{
+    if (bEnabled == bHasLanFrameRateLimit)
+    {
+        return;
+    }
+
+    IConsoleVariable* MaxFPS = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS"));
+    if (!MaxFPS)
+    {
+        return;
+    }
+
+    if (!bEnabled)
+    {
+        MaxFPS->Unset(ECVF_SetByTemp, LanFrameRateLimitTag);
+        bHasLanFrameRateLimit = false;
+        return;
+    }
+
+    const UWorld* World = GetWorld();
+    if (!World || World->WorldType != EWorldType::Game)
+    {
+        return;
+    }
+
+    // Leave GPU time for the listen server when another game window has focus.
+    const float CurrentLimit = MaxFPS->GetFloat();
+    if (CurrentLimit <= 0.f || CurrentLimit > LanMaxFrameRate)
+    {
+        MaxFPS->Set(LanMaxFrameRate, ECVF_SetByTemp, LanFrameRateLimitTag);
+        bHasLanFrameRateLimit = true;
     }
 }
 

@@ -30,11 +30,13 @@ private:
     void OnMapLoaded(UWorld* World);
     void OnNetworkFailure(UWorld* World, UNetDriver* Driver, ENetworkFailure::Type FailureType, const FString& Error);
     void OnTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& Error);
+    void SetLanFrameRateLimit(bool bEnabled);
     void ShowPanel(bool bInMatch);
     void RemovePanel();
     FText GetHostAddress(UWorld* World) const;
 
     EState State = EState::Idle;
+    bool bHasLanFrameRateLimit = false;
     FText Status;
     FString LastAddress;
     TWeakObjectPtr<UGameViewportClient> PanelViewport;
