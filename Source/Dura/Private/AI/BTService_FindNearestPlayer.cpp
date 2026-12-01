@@ -4,9 +4,14 @@
 #include "AI/BTService_FindNearestPlayer.h"
 
 #include "AIController.h"
+#include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "BehaviorTree/BTFunctionLibrary.h"
 #include "Interaction/CombatInterface.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+
+CSV_DEFINE_CATEGORY(DuraTargeting, true);
 
 void UBTService_FindNearestPlayer::TickNode(UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, float DeltaSeconds)
 {
@@ -16,10 +21,24 @@ void UBTService_FindNearestPlayer::TickNode(UBehaviorTreeComponent& OwnerComp, u
 	APawn* OwningPawn = AIOwner ? AIOwner->GetPawn() : nullptr;
 	if(!OwningPawn) return;
 
-	const FName TargetTag = OwningPawn->ActorHasTag(FName("Player")) ? FName("Enemy") : FName("Player");
+	static const FName PlayerTag(TEXT("Player"));
+	static const FName EnemyTag(TEXT("Enemy"));
 
 	TArray<AActor*> ActorsWithTag;
-	UGameplayStatics::GetAllActorsWithTag(OwningPawn, TargetTag, ActorsWithTag);
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(DuraTargeting_FindCandidates);
+		CSV_SCOPED_TIMING_STAT(DuraTargeting, FindCandidates);
+		if (OwningPawn->ActorHasTag(PlayerTag))
+		{
+			UGameplayStatics::GetAllActorsWithTag(OwningPawn, EnemyTag, ActorsWithTag);
+		}
+		else
+		{
+			// The playable characters are pawns. The class iterator skips unrelated level actors.
+			UGameplayStatics::GetAllActorsOfClassWithTag(OwningPawn, APawn::StaticClass(), PlayerTag, ActorsWithTag);
+		}
+	}
+	CSV_CUSTOM_STAT(DuraTargeting, Queries, 1, ECsvCustomStatOp::Accumulate);
 
 	float ClosestDistance = TNumericLimits<float>::Max();
 	AActor* ClosestActor = nullptr;
