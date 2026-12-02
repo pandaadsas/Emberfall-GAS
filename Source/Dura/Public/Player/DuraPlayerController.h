@@ -48,6 +48,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	virtual void SetupInputComponent() override;
 
@@ -114,6 +115,14 @@ private:
 
 	UPROPERTY(EditDefaultsOnly)
 	TSubclassOf<UDamageTextComponent> DamageTextComponentClass;
+
+    bool RecycleDamageText(UDamageTextComponent& Component);
+
+    UPROPERTY(Transient)
+    TArray<TObjectPtr<UDamageTextComponent>> DamageTextPool;
+
+    bool bEndingDamageTextPool = false;
+
 
     UPROPERTY(EditDefaultsOnly)
     TSubclassOf<AMagicCircle> MagicCircleClass;

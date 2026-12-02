@@ -18,6 +18,8 @@
 #include "Actor/MagicCircle.h"
 #include "Dura/Dura.h"
 #include "Interaction/EnemyInterface.h"
+#include "Engine/World.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 ADuraPlayerController::ADuraPlayerController()
 {
@@ -29,14 +31,63 @@ ADuraPlayerController::ADuraPlayerController()
 void ADuraPlayerController::ShowDamageNumber_Implementation(float DamageAmount, ACharacter* TargetCharacter, 
 	bool bBlockedHit, bool bCriticalHit)
 {
-	if (IsValid(TargetCharacter) && DamageTextComponentClass && IsLocalController())
-	{
-		UDamageTextComponent* DamageText = NewObject<UDamageTextComponent>(TargetCharacter, DamageTextComponentClass);
-		DamageText->RegisterComponent();
-		DamageText->AttachToComponent(TargetCharacter->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
-		DamageText->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
-		DamageText->SetDamageText(DamageAmount, bBlockedHit, bCriticalHit);
-	}
+    TRACE_CPUPROFILER_EVENT_SCOPE(Dura_ShowDamageNumber);
+    if (bEndingDamageTextPool || !IsValid(TargetCharacter) || !TargetCharacter->GetRootComponent()
+        || !DamageTextComponentClass || !IsLocalController())
+    {
+        return;
+    }
+
+    UDamageTextComponent* DamageText = nullptr;
+    while (!DamageTextPool.IsEmpty() && !IsValid(DamageText))
+    {
+        DamageText = DamageTextPool.Pop(EAllowShrinking::No);
+    }
+
+    if (!IsValid(DamageText))
+    {
+        DamageText = NewObject<UDamageTextComponent>(this, DamageTextComponentClass);
+        DamageText->SetRecycleCallback(UDamageTextComponent::FRecycle::CreateUObject(
+            this, &ADuraPlayerController::RecycleDamageText));
+        DamageText->RegisterComponent();
+    }
+    else
+    {
+        DamageText->SetRelativeTransform(DamageTextComponentClass.GetDefaultObject()->GetRelativeTransform());
+        DamageText->SetPooled(false);
+    }
+
+    DamageText->AttachToComponent(TargetCharacter->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
+    DamageText->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+    DamageText->SetDamageText(DamageAmount, bBlockedHit, bCriticalHit);
+}
+
+bool ADuraPlayerController::RecycleDamageText(UDamageTextComponent& Component)
+{
+    constexpr int32 MaxIdleDamageTexts = 32;
+    if (bEndingDamageTextPool || IsActorBeingDestroyed() || !GetWorld() || GetWorld()->bIsTearingDown)
+    {
+        return false;
+    }
+    if (DamageTextPool.Contains(&Component))
+    {
+        return true;
+    }
+    if (DamageTextPool.Num() >= MaxIdleDamageTexts)
+    {
+        return false;
+    }
+
+    DamageTextPool.Add(&Component);
+    Component.SetPooled(true);
+    return true;
+}
+
+void ADuraPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    bEndingDamageTextPool = true;
+    DamageTextPool.Reset();
+    Super::EndPlay(EndPlayReason);
 }
 
 void ADuraPlayerController::ShowMagicCircle(UMaterialInterface* DecalMaterial)
