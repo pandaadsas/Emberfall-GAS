@@ -162,6 +162,9 @@ public:
     UFUNCTION(BlueprintCallable, Category = "DuraAbilitySystemLibrary|DamageEffect")
     static FGameplayEffectContextHandle ApplyDamageEffect(const FDamageEffectParams& DamageEffectParams);
 
+    static float GetRadialDamageScale(const AActor& Target, const AActor* Source, const FVector& Origin,
+        float InnerRadius, float OuterRadius);
+
     UFUNCTION(BlueprintPure, Category = "DuraAbilitySystemLibrary|GameplayMechanics")
     static TArray<FRotator> EvenlySpacedRotators(const FVector& Forward, const FVector& Axis, float Spread, int32 NumRotators);
 

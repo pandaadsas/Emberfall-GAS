@@ -17,7 +17,10 @@
 #include "DuraGameplayTags.h"
 #include "Game/LoadScreenSaveGame.h"
 #include "AbilitySystem/Data/LootTiers.h"
+#include "Components/PrimitiveComponent.h"
+#include "Engine/DamageEvents.h"
 #include "Engine/OverlapResult.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 
 bool UDuraAbilitySystemLibrary::MakeWidgetControllerParams(const UObject* WorldContextObject,
@@ -440,6 +443,53 @@ bool UDuraAbilitySystemLibrary::IsNotFriend(AActor* FirstActor, AActor* SecondAc
 }
 
 
+
+float UDuraAbilitySystemLibrary::GetRadialDamageScale(const AActor& Target, const AActor* Source,
+    const FVector& Origin, float InnerRadius, float OuterRadius)
+{
+    TRACE_CPUPROFILER_EVENT_SCOPE(Dura_RadialTargetScale);
+    const UWorld* World = Target.GetWorld();
+    if (!World || &Target == Source || !Target.CanBeDamaged() || OuterRadius <= 0.f)
+    {
+        return 0.f;
+    }
+
+    const FCollisionShape Sphere = FCollisionShape::MakeSphere(OuterRadius);
+    const FCollisionObjectQueryParams DynamicObjects(FCollisionObjectQueryParams::AllDynamicObjects);
+    const FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(DuraRadialDamageVisibility), true, Source);
+    double ClosestDistanceSquared = TNumericLimits<double>::Max();
+
+    // The ability has already selected its targets. Match the engine's radial hit rules for this target.
+    for (const UPrimitiveComponent* Component : TInlineComponentArray<UPrimitiveComponent*>(&Target))
+    {
+        if (!IsValid(Component) || !Component->IsQueryCollisionEnabled()
+            || (DynamicObjects.GetQueryBitfield64() & ECC_TO_BITFIELD(Component->GetCollisionObjectType())) == 0
+            || !Component->OverlapComponent(Origin, FQuat::Identity, Sphere))
+        {
+            continue;
+        }
+
+        const FVector TraceEnd = Component->Bounds.Origin;
+        const FVector TraceStart = Origin == TraceEnd ? Origin + FVector(0, 0, 0.01) : Origin;
+        FHitResult Hit;
+        const bool bBlocked = World->LineTraceSingleByChannel(Hit, TraceStart, TraceEnd, ECC_Visibility, TraceParams);
+        if (bBlocked && Hit.GetComponent() != Component)
+        {
+            continue;
+        }
+
+        const FVector Impact = bBlocked ? Hit.ImpactPoint : Component->GetComponentLocation();
+        ClosestDistanceSquared = FMath::Min(ClosestDistanceSquared, FVector::DistSquared(Origin, Impact));
+    }
+
+    if (ClosestDistanceSquared == TNumericLimits<double>::Max())
+    {
+        return 0.f;
+    }
+
+    const FRadialDamageParams Falloff(1.f, 0.f, InnerRadius, OuterRadius, 1.f);
+    return FMath::Max(0.f, Falloff.GetDamageScale(FMath::Sqrt(ClosestDistanceSquared)));
+}
 
 FGameplayEffectContextHandle UDuraAbilitySystemLibrary::ApplyDamageEffect(const FDamageEffectParams& DamageEffectParams)
 {

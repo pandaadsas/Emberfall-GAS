@@ -8,7 +8,6 @@
 #include "AbilitySystem/DuraAbilitySystemLibrary.h"
 #include "Interaction/CombatInterface.h"
 #include "DuraAbilitiesTypes.h"
-#include <Kismet\GameplayStatics.h>
 
 
 struct DuraDamageStatics
@@ -153,6 +152,19 @@ void UExecCalc_Damage::Execute_Implementation(const FGameplayEffectCustomExecuti
 	EvaluationParameters.SourceTags = SourceTags;
 	EvaluationParameters.TargetTags = TargetTags;
 
+    float RadialScale = 1.f;
+    if (UDuraAbilitySystemLibrary::IsRadialDamage(EffectContextHandle) && Cast<ICombatInterface>(TargetAvatar))
+    {
+        RadialScale = UDuraAbilitySystemLibrary::GetRadialDamageScale(*TargetAvatar, SourceAvatar,
+            UDuraAbilitySystemLibrary::GetRadialDamageOrigin(EffectContextHandle),
+            UDuraAbilitySystemLibrary::GetRadialDamageInnerRadius(EffectContextHandle),
+            UDuraAbilitySystemLibrary::GetRadialDamageOuterRadius(EffectContextHandle));
+        if (RadialScale <= 0.f)
+        {
+            return;
+        }
+    }
+
     // 减益
     DetermineDebuff(Spec, ExecutionParams, EvaluationParameters, TagsToCaptureDefs);
 
@@ -179,45 +191,7 @@ void UExecCalc_Damage::Execute_Implementation(const FGameplayEffectCustomExecuti
 		ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(CaptureDef, EvaluationParameters, Resistance);
 		Resistance = FMath::Clamp(Resistance, 0.f, 100.f);
 
-		DamageTypeValue *= (100.f - Resistance) / 100.f;
-
-        //判断是否RadialDamage
-        if(UDuraAbilitySystemLibrary::IsRadialDamage(EffectContextHandle))
-        {
-            // 1. 在 DuraCharacterBase 中重写 TakeDamage *
-            // 2. 创建委托 OnDamageDelegate，在 TakeDamage 中广播收到的伤害 *
-            // 3. 在此处将 lambda 绑定到受害者的 OnDamageDelegate 上 *
-            // 4. 调用 UGameplayStatics::ApplyRadialDamageWithFalloff 造成伤害 *
-            //      （这会导致 TakeDamage 被调用）
-            // 5. 在 lambda 中，将 DamageTypeValue 设为广播传回的所受伤害 *
-
-            if(ICombatInterface* CombatInterface = Cast<ICombatInterface>(TargetAvatar))
-            {
-                // 记录委托句柄，径向伤害结算后立即移除绑定，否则受害者委托会一直持有
-                // 指向本函数栈帧的悬空 lambda（内存破坏 + 多次释放时绑定累积）
-                const FDelegateHandle OnDamageHandle = CombatInterface->GetOnDamageDelegate().AddLambda([&DamageTypeValue](float DamageAmount)
-                {
-                    DamageTypeValue = DamageAmount;
-                });
-
-                UGameplayStatics::ApplyRadialDamageWithFalloff(
-                    TargetAvatar, DamageTypeValue, 0.f,
-                    UDuraAbilitySystemLibrary::GetRadialDamageOrigin(EffectContextHandle),
-                    UDuraAbilitySystemLibrary::GetRadialDamageInnerRadius(EffectContextHandle),
-                    UDuraAbilitySystemLibrary::GetRadialDamageOuterRadius(EffectContextHandle),
-                    1.f,
-                    UDamageType::StaticClass(),
-                    TArray<AActor*>(),
-                    SourceAvatar,
-                    nullptr
-                );
-
-                CombatInterface->GetOnDamageDelegate().Remove(OnDamageHandle);
-            }
-
-        }
-
-		Damage += DamageTypeValue;
+        Damage += DamageTypeValue * ((100.f - Resistance) / 100.f) * RadialScale;
 	}
 
 	// 捕获目标的格挡几率，并判断是否格挡成功
