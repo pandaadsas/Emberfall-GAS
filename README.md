@@ -4,6 +4,8 @@
 
 一个以 GAS 为核心骨架的动作 RPG 工程。项目基于开源项目 [GAS_Dura](https://github.com/hangge1/GAS_Dura) 改造，**保留其美术资产与技能框架骨架**，在其之上完成了 GAS 系统的缺陷修复与重构、引擎升级、联机改造、模块化拆分与一套自研编辑器工具。
 
+[B 站项目演示](https://b23.tv/maaoAyq)
+
 ## 上游项目与本项目的边界
 
 | 内容 | 来源 |
@@ -176,7 +178,7 @@ GAS 大量依赖委托，漏解绑是最容易埋雷的地方，这里修了三�
 
 ### 直接试玩
 
-在 [Releases](https://github.com/pandaadsas/Emberfall-GAS/releases/latest) 下载 Win64 包，解压后运行 `Windows/Dura.exe`。首次运行需要允许 Windows 防火墙的专用网络访问。
+打开 [GitHub 最新版本](https://github.com/pandaadsas/Emberfall-GAS/releases/latest)，在 Assets 中下载 `Emberfall-Win64-*.zip`。解压后运行 `Windows/Dura.exe`。首次联机时请允许 Windows 防火墙的专用网络访问。
 
 ### 从源码构建
 
